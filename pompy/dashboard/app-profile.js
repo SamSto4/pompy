@@ -272,7 +272,11 @@
   }
 
   // Your feed: your latest prompts, newest first, each with its score and what it was missing.
-  function feedPanel(rows) {
+  function feedPanel(all) {
+    // Real prompts only: not your answers to Claude's questions, not quick commands like "push".
+    const QUICK = 3; // words
+    const rows = all.filter((r) => !r.an && r.w > QUICK);
+    const nAns = all.filter((r) => r.an).length, nQuick = all.filter((r) => !r.an && r.w <= QUICK).length;
     let limit = 4;
     const list = h("div", { class: "feed" });
     const more = h("button", { class: "btn", type: "button", text: "Show more" });
@@ -295,7 +299,8 @@
     draw();
     return h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", { text: "Your feed" }), h("span", { class: "small muted", text: "your latest prompts, newest first" })),
-      list, h("div", {}, more));
+      list, h("div", {}, more),
+      nAns + nQuick ? h("p", { class: "small muted", text: `Left out: ${nAns} answers to Claude's questions and ${nQuick} quick commands of ${QUICK} words or fewer. When Claude has to ask, that counts against the prompt it asked about, not your answer.` }) : null);
   }
 
   // Tone as bubbles: the biggest is how you most often open a prompt. Hover one to read it.

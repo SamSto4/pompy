@@ -198,6 +198,15 @@
     P.S = window.PompyScorer.make(P.D.rules);
     P.FEAT = Object.fromEntries(P.D.rules.features.map((f) => [f.name, f]));
     P.byId = new Map(P.D.prompts.map((r) => [r.u, r]));
+    // Mark prompts that answer a question Claude asked (the prompt before it in the same chat
+    // made Claude stop and ask). They are replies in a conversation, not prompts in their own right.
+    const lastTyped = new Map();
+    for (const r of P.D.prompts) {
+      if (r.k !== "typed") continue;
+      const prev = lastTyped.get(r.si);
+      if (prev && prev.fr.includes("clarify")) r.an = true;
+      lastTyped.set(r.si, r);
+    }
     renderReadouts();
     setupTheme();
     window.addEventListener("hashchange", route);
