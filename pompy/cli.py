@@ -816,7 +816,9 @@ def main() -> None:
     p_serve = sub.add_parser(
         "serve", help="run the dashboard as a local web app on http://localhost (this Mac only)"
     )
-    p_serve.add_argument("--port", type=int, default=8765, help="port (default: 8765)")
+    p_serve.add_argument(
+        "--port", type=int, help="port (default: 8765, or the next free one if taken)"
+    )
     p_serve.add_argument("--tz", help="time zone for dates (default: this Mac's)")
     p_serve.add_argument("--no-open", action="store_true", help="don't open the browser")
     p_serve.add_argument(

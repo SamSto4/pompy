@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import sqlite3
 import threading
 import webbrowser
@@ -301,6 +302,22 @@ class Handler(BaseHTTPRequestHandler):
         self._write("DELETE")
 
 
+class _Server(ThreadingHTTPServer):
+    # Never share a port with another app's server: binding fails instead of quietly coexisting.
+    allow_reuse_address = False
+
+
+def in_use(port: int) -> bool:
+    """Is something already answering on this port (IPv4 or IPv6 localhost)?"""
+    for host in ("127.0.0.1", "::1"):
+        try:
+            with socket.create_connection((host, port), timeout=0.2):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def make_server(port: int = DEFAULT_PORT, tz=None, quiet: bool = True) -> ThreadingHTTPServer:
     """A server bound to this Mac only. Port 0 picks a free one (the tests use that)."""
     handler = type(
@@ -308,15 +325,37 @@ def make_server(port: int = DEFAULT_PORT, tz=None, quiet: bool = True) -> Thread
         (Handler,),
         {"store": LocalStore(store_path()), "bundle": Bundle(tz), "quiet": quiet},
     )
-    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+    return _Server(("127.0.0.1", port), handler)
 
 
-def run(port: int = DEFAULT_PORT, tz=None, open_browser: bool = True, update: bool = True):
+def open_server(port: int | None, tz=None) -> ThreadingHTTPServer:
+    """The port asked for, or (none asked) the first free one from 8765 up.
+
+    Other local apps like 8765 too, so a busy port is skipped rather than shared."""
+    if port is not None:
+        if port and in_use(port):
+            raise SystemExit(
+                f"Port {port} is taken by another app. Try `pompy serve` without --port."
+            )
+        return make_server(port, tz)
+    for p in range(DEFAULT_PORT, DEFAULT_PORT + 20):
+        if in_use(p):
+            continue
+        try:
+            return make_server(p, tz)
+        except OSError:
+            continue
+    return make_server(0, tz)
+
+
+def run(port: int | None = None, tz=None, open_browser: bool = True, update: bool = True):
     if update:
         r = refresh()
         print(f"Read ~/.claude: {r['new_prompts']} new prompts.")
-    server = make_server(port, tz, quiet=True)
-    url = f"http://localhost:{server.server_address[1]}/"
+    server = open_server(port, tz)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    if port is None and server.server_address[1] != DEFAULT_PORT:
+        print(f"Port {DEFAULT_PORT} is taken by another app, so Pompy uses this one instead.")
     print(f"Pompy is running at {url}  (only this Mac can reach it; Ctrl+C to stop)")
     print(f"  Your saves and feedback go to {config.data_dir()} (private, git-ignored).")
     if open_browser:

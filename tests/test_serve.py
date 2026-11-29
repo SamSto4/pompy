@@ -127,3 +127,16 @@ def test_publish_does_not_ship_the_shim():
 
     assert "local-shim.js" not in {p.name for p in publish.TEMPLATE_DIR.iterdir()}
     assert serve.SHIM.exists()
+
+
+def test_a_busy_port_is_skipped_not_shared(server, monkeypatch):
+    srv, _ = server
+    busy = srv.server_address[1]
+    monkeypatch.setattr(serve, "DEFAULT_PORT", busy)  # another app already holds the default
+    other = serve.open_server(None)
+    try:
+        assert other.server_address[1] != busy
+    finally:
+        other.server_close()
+    with pytest.raises(SystemExit):
+        serve.open_server(busy)
