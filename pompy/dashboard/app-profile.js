@@ -718,7 +718,7 @@
       const text = compose();
       draftEl.textContent = text || "Your prompt builds here as you plan.";
       draftEl.classList.toggle("muted", !text);
-      send.disabled = !text; think.disabled = !fields.goal.value.trim();
+      send.disabled = !text; saveBtn.disabled = !text; think.disabled = !fields.goal.value.trim();
       const r = text ? P.S.scoreText(text, false, false) : null;
       const score = r && r.score != null ? r.score : null;
       if (score !== lastScore) {
@@ -742,8 +742,57 @@
       return box;
     }));
 
+    // ── Past plans: saved privately for you (your artifact's own storage, else this browser) ──
+    const PLANS_MAX = 50;
+    let plans = [];
+    const store = {
+      async load() {
+        try { const ref = await P.userDoc("plans"); if (ref) { const snap = await ref.get(); return snap && snap.exists ? snap.data().items || [] : []; } } catch (e) {}
+        try { return JSON.parse(localStorage.getItem("pompy-plans") || "[]"); } catch (e) { return []; }
+      },
+      async save(items) {
+        try { const ref = await P.userDoc("plans"); if (ref) { await ref.set({ items, at: new Date().toISOString() }); return; } } catch (e) {}
+        try { localStorage.setItem("pompy-plans", JSON.stringify(items)); } catch (e) {}
+      },
+    };
+    const pastBox = h("div", {});
+    const pastStat = h("p", { class: "small muted" });
+    function drawPast() {
+      pastBox.textContent = "";
+      const usual = tenOf(avg(scored()));
+      const mine = plans.filter((x) => x.s != null);
+      const planned = mine.length ? tenOf(mine.reduce((t, x) => t + x.s, 0) / mine.length) : null;
+      pastStat.textContent = !plans.length ? "Plans you save or use show up here, so you can come back to them."
+        : `${plans.length} plan${plans.length === 1 ? "" : "s"} so far. Planned prompts average ${planned ?? "–"}/10` + (usual != null ? `, against your usual ${usual}/10.` : ".");
+      if (!plans.length) return;
+      pastBox.append(h("div", { class: "plist" }, plans.map((pl, i) =>
+        h("div", { class: "prow static" },
+          h("div", {}, h("div", { class: "txt", text: pl.text }), h("div", { class: "meta", text: P.niceDate(pl.at.slice(0, 10), true) })),
+          h("div", { class: "right" }, pl.s != null ? P.scorePill({ s: pl.s }) : null,
+            h("button", { class: "btn", type: "button", text: "Reopen", onclick: () => {
+              PLAN.forEach(([k]) => (fields[k].ta.value = (pl.fields || {})[k] || ""));
+              draw(); fields.goal.ta.scrollIntoView({ block: "center", behavior: P.calm() ? "auto" : "smooth" }); fields.goal.ta.focus({ preventScroll: true });
+            } }),
+            h("button", { class: "linkish", type: "button", text: "Remove", "aria-label": "Remove this plan", onclick: async () => { plans.splice(i, 1); drawPast(); await store.save(plans); } }))))));
+    }
+    async function savePlan() {
+      const text = compose();
+      if (!text) return false;
+      if (plans[0] && plans[0].text === text) return true; // already saved
+      const f = {}; PLAN.forEach(([k]) => { const v = fields[k].value.trim(); if (v) f[k] = v; });
+      const r = P.S.scoreText(text, false, false);
+      plans.unshift({ at: new Date().toISOString(), text, fields: f, s: r.score });
+      plans = plans.slice(0, PLANS_MAX);
+      drawPast();
+      await store.save(plans);
+      return true;
+    }
+    const saveBtn = h("button", { class: "btn", type: "button", text: "Save plan", disabled: true, onclick: async () => { if (await savePlan()) P.toast("Plan saved."); } });
+    store.load().then((items) => { plans = Array.isArray(items) ? items : []; drawPast(); });
+
     send.addEventListener("click", () => {
       const text = compose();
+      savePlan();
       if (P.useDraft) P.useDraft(text); else { P.prefill = text; location.hash = "ask"; }
       status.textContent = "Sent to step 2 below.";
       setTimeout(() => (status.textContent = ""), 2400);
@@ -774,7 +823,10 @@
       h("div", { class: "plan-side" },
         h("div", { class: "panel" }, h("span", { class: "eyebrow", text: "Live Prompt Score" }), ringBox,
           h("h3", { text: "Your draft" }), draftEl,
-          h("div", { class: "controls" }, send, think, status), questions))));
-    draw();
+          h("div", { class: "controls" }, send, saveBtn, think, status), questions))));
+    root.append(h("div", { class: "panel" },
+      h("div", { class: "panel-head" }, h("h2", { text: "Past plans" }), h("span", { class: "small muted", text: "newest first, private to you" })),
+      pastStat, pastBox));
+    draw(); drawPast();
   };
 })();
