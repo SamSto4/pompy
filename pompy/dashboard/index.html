@@ -499,6 +499,8 @@ button.avatar:active { transform: scale(0.97); }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .avatar-edit { position: absolute; right: -2px; bottom: -2px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 14px/1 var(--font-body);
   background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); }
+ol.howto { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 6px 20px; color: var(--muted); }
+ol.howto b { color: var(--ink); }
 /* ── Motion ─────────────────────────────────────────────────────────── */
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes grow-x { from { transform: scaleX(0.02); } }

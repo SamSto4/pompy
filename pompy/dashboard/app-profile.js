@@ -480,9 +480,14 @@
     const dlg = h("dialog", { class: "roadmap", "aria-labelledby": "roadmap-title" },
       h("div", { class: "panel-head" },
         h("div", {}, h("span", { class: "eyebrow", text: "Token roadmap" }), h("h2", { id: "roadmap-title", text: "Where your tokens went" })), close),
+      h("ol", { class: "howto small" },
+        h("li", {}, h("b", { text: "Left: " }), "every token you've used."),
+        h("li", {}, h("b", { text: "Middle: " }), "which project used them. A thicker band means more tokens."),
+        h("li", {}, h("b", { text: "Right: " }), "what Claude did with them. Follow a band across to see where a project's tokens ended up; hover for the exact count.")),
       h("div", { class: "chart-scroll" }, roadmapFlow(t)),
       h("div", { class: "chips small" }, KINDS.map(([k, l, c]) => h("span", { class: "legend" }, h("i", { class: "dot sq", style: `background:${c}` }), l))),
       roadmapStops(t),
+      h("p", { class: "small muted", text: "Why re-reading is so big: Claude keeps nothing between replies, so each reply (and each tool call inside it) re-sends the whole chat. Re-read tokens are the cheapest kind, about a tenth of the price of new input, so this is a share of tokens, not of cost. Counts cover your own chats in Claude Code; work done by subagents is not included yet." }),
       h("div", { class: "controls" }, h("a", { class: "btn", href: "#analytics", text: "All token details", onclick: () => dlg.close() })));
     const done = () => { dlg.remove(); if (from && from.focus) from.focus(); };
     close.addEventListener("click", () => dlg.close());
