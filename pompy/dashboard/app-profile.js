@@ -183,21 +183,72 @@
     }
     return { now, best };
   }
+  // Plain facts about how you prompt, instead of star-sign jargon: your two most common ways
+  // to open a prompt (with their share) and the check you include most.
+  function styleChips(sg) {
+    const os = (P.D.keywords || {}).opening_style || {};
+    const names = { command: "commands", request: "requests", question: "questions", statement: "statements" };
+    const order = Object.keys(names).filter((k) => os[k]).sort((a, b) => os[b] - os[a]);
+    const total = order.reduce((t, k) => t + os[k], 0) || 1;
+    const pct = (k) => Math.round((100 * os[k]) / total);
+    return h("div", { class: "chips" },
+      order[0] ? h("span", { class: "chip lime", text: `Mostly ${names[order[0]]} · ${pct(order[0])}%` }) : null,
+      order[1] ? h("span", { class: "chip", text: `Then ${names[order[1]]} · ${pct(order[1])}%` }) : null,
+      sg.moon ? h("span", { class: "chip", text: `Best at: ${sg.moon.label.toLowerCase()}` }) : null);
+  }
+
+  // Your picture: click to upload one. It is shrunk to 256px in your browser and saved privately
+  // (your dashboard account, else this browser). Without one, your style's symbol shows.
+  function avatar(glyph) {
+    const img = h("img", { class: "hidden", alt: "Your profile picture" });
+    const sym = h("span", { "aria-hidden": "true", text: glyph });
+    const file = h("input", { type: "file", accept: "image/*", class: "hidden", "aria-hidden": "true", tabindex: -1 });
+    const btn = h("button", { class: "avatar", type: "button", "aria-label": "Change profile picture", title: "Change profile picture" },
+      h("i", { class: "orbit" }), sym, img, h("span", { class: "avatar-edit", "aria-hidden": "true", text: "✎" }));
+    const remove = h("button", { class: "linkish hidden", type: "button", text: "Remove photo" });
+    const show = (url) => { img.src = url || ""; img.classList.toggle("hidden", !url); sym.classList.toggle("hidden", !!url); remove.classList.toggle("hidden", !url); };
+    const save = async (url) => {
+      try { const ref = await P.userDoc("avatar"); if (ref) { await ref.set({ url: url || "", at: new Date().toISOString() }); return; } } catch (e) {}
+      try { url ? localStorage.setItem("pompy-avatar", url) : localStorage.removeItem("pompy-avatar"); } catch (e) {}
+    };
+    (async () => {
+      try { const ref = await P.userDoc("avatar"); if (ref) { const snap = await ref.get(); if (snap && snap.exists && snap.data().url) return show(snap.data().url); } } catch (e) {}
+      try { const u = localStorage.getItem("pompy-avatar"); if (u) show(u); } catch (e) {}
+    })();
+    btn.addEventListener("click", () => file.click());
+    remove.addEventListener("click", () => { show(""); save(""); });
+    file.addEventListener("change", () => {
+      const f = file.files && file.files[0];
+      if (!f || !f.type.startsWith("image/")) return;
+      const pic = new Image();
+      pic.onload = () => {
+        // Centre-crop to a square and shrink, so only a small picture is stored.
+        const S = 256, c = document.createElement("canvas"); c.width = c.height = S;
+        const m = Math.min(pic.width, pic.height);
+        c.getContext("2d").drawImage(pic, (pic.width - m) / 2, (pic.height - m) / 2, m, m, 0, 0, S, S);
+        const url = c.toDataURL("image/jpeg", 0.85);
+        URL.revokeObjectURL(pic.src);
+        show(url); save(url); P.toast && P.toast("Profile picture updated.");
+      };
+      pic.onerror = () => P.toast && P.toast("That file isn't a picture Pompy can read.");
+      pic.src = URL.createObjectURL(f);
+      file.value = "";
+    });
+    return h("div", { class: "avatar-wrap" }, btn, file, remove);
+  }
+
   function profileHeader(rows, all10, recent10, recentN) {
     const sg = promptSign();
     const st = P.D.stats;
     const stat = (n, label) => { const v = h("b", {}); P.countUp(v, n); return h("div", { class: "pstat" }, v, h("span", { text: label })); };
     const card = h("section", { class: "phead panel" },
       h("div", { class: "phead-main" },
-        h("div", { class: "avatar", "aria-hidden": "true" }, h("i", { class: "orbit" }), h("span", { text: sg.sun.glyph })),
+        avatar(sg.sun.glyph),
         h("div", { class: "phead-id" },
-          h("span", { class: "eyebrow", text: "My profile · your prompt sign" }),
+          h("span", { class: "eyebrow", text: "My profile · your prompting style" }),
           h("h1", { text: sg.sun.name }),
           h("p", { class: "lede", text: sg.sun.line }),
-          h("div", { class: "chips" },
-            h("span", { class: "chip lime", text: `Sun ${sg.sun.glyph} ${sg.sun.name.replace("The ", "")}` }),
-            sg.rising ? h("span", { class: "chip", text: `Rising ${sg.rising.glyph} ${sg.rising.name.replace("The ", "")}` }) : null,
-            sg.moon ? h("span", { class: "chip", text: `Moon ☽ ${sg.moon.label}` }) : null)),
+          styleChips(sg)),
         h("div", { class: "phead-score" }, P.ring(all10, { band: bandOf10(all10), label: "Prompt Score", size: 132 }),
           h("span", { class: "small muted", text: recent10 != null ? `${recent10}/10 over your last ${recentN} (30 days)` : "your average" }))),
       h("div", { class: "pstats" },
@@ -207,9 +258,8 @@
         (() => { const k = clearStreak(rows); return k.now ? stat(k.now, "day clear streak") : stat(k.best, "best clear streak (days)"); })()),
       h("div", { class: "traits" },
         h("div", {}, h("span", { class: "eyebrow", text: "Your gift" }), h("b", { text: sg.sun.gift })),
-        h("div", {}, h("span", { class: "eyebrow", text: "Watch out for" }), h("b", { text: sg.sun.watch })),
-        sg.weak ? h("div", {}, h("span", { class: "eyebrow", text: "Your next move" }), h("b", { text: `Add ${sg.weak.label.toLowerCase()}` })) : null),
-      h("p", { class: "small muted", text: "Your sign comes from how your prompts open (sun, then rising) and the check you include most (moon). Counted by rules from your chats, just for fun." }));
+        h("div", {}, h("span", { class: "eyebrow", text: "Watch out for" }), h("b", { text: sg.sun.watch }))),
+      h("p", { class: "small muted", text: "Your style comes from how your prompts usually open, counted by rules from your own chats." }));
     // A soft light follows your pointer across the card (fine pointers only; decorative).
     if (matchMedia("(hover: hover) and (pointer: fine)").matches && !P.calm()) {
       card.addEventListener("pointermove", (e) => {
