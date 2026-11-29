@@ -211,12 +211,13 @@
     profile: [["profile"]],
     write: [["plan"], ["ask"]],
     prompts: [["prompts"]],
-    insights: [["habits"], ["learned", "What Pompy believes about you"], ["compare", "Are you improving?", "fold"]],
     projects: [["projects"]],
     analytics: [["analytics"]],
     memory: [["memory"]],
   };
-  const ALIAS = { overview: "home", ask: "write", plan: "write", habits: "insights", learned: "insights", compare: "insights" };
+  // Insights now live inside My profile, as its second tab.
+  const ALIAS = { overview: "home", ask: "write", plan: "write", insights: "profile", habits: "profile", learned: "profile", compare: "profile" };
+  const TO_INSIGHTS = new Set(["insights", "habits", "learned", "compare"]);
   const built = {};
   let current = null;
   function route() {
@@ -224,6 +225,10 @@
     // A hash that is neither a section nor an old name (the skip link's #main) leaves the page as it is.
     if (want && !TABS[want] && !ALIAS[want] && current) return;
     const name = TABS[want] ? want : ALIAS[want] || "home";
+    if (TO_INSIGHTS.has(want)) {
+      P.wantInsights = true;
+      if (P.showProfileTab) setTimeout(() => { P.showProfileTab("insights"); P.wantInsights = false; }, 0);
+    }
     for (const n of Object.keys(TABS)) {
       const view = document.getElementById("view-" + n);
       view.classList.toggle("on", n === name);

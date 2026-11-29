@@ -59,7 +59,7 @@
   // ── Habits ───────────────────────────────────────────────────────────────
   P.views.habits = function (root) {
     const hs = P.D.habits || [];
-    root.append(h("div", { class: "page-head" }, h("span", { class: "eyebrow", text: "Insights" }), h("h1", { text: "How to prompt better" }),
+    root.append(h("div", { class: "page-head" }, h("span", { class: "eyebrow", text: "Insights" }), h("h2", { class: "insights-title", text: "How to prompt better" }),
       h("p", { class: "lede", text: "The three checks your task prompts leave out most often. For each, one of your real prompts: what is missing, and a version that would work better." })));
     hs.forEach((hb, i) => root.append(habitCard(hb, i + 1, hs.length)));
   };

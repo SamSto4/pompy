@@ -82,6 +82,35 @@
     const sc = P.D.score || {};
     // Like a social profile: who you are as a prompter, then your feed of prompts.
     root.append(profileHeader(rows, all10, recent10, recent.length));
+    // Two tabs under the header, like a social profile: your posts and stats, and your insights.
+    const page = root;
+    const overview = h("div", { class: "subview" });
+    const insights = h("div", { class: "subview hidden" });
+    const tabs = h("div", { class: "seg-tabs profile-tabs", role: "tablist", "aria-label": "Profile" });
+    let insightsBuilt = false;
+    const show = (which) => {
+      if (which === "insights" && !insightsBuilt) {
+        insightsBuilt = true;
+        P.views.habits(insights);
+        insights.append(h("h2", { class: "section-title", text: "What Pompy believes about you" }));
+        const learned = h("div", { class: "subview" }); P.views.learned(learned); insights.append(learned);
+        const cmp = h("div", { class: "subview" }); P.views.compare(cmp);
+        insights.append(h("details", { class: "panel fold" }, h("summary", { class: "panel-head" }, h("h2", { text: "Are you improving?" })), cmp));
+      }
+      overview.classList.toggle("hidden", which !== "overview");
+      insights.classList.toggle("hidden", which !== "insights");
+      const box = which === "insights" ? insights : overview;
+      box.classList.remove("swap-in"); void box.offsetWidth; box.classList.add("swap-in");
+      [...tabs.children].forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === which)));
+    };
+    [["overview", "Overview"], ["insights", "Insights"]].forEach(([id, label]) => {
+      const b = h("button", { class: "seg-tab", role: "tab", type: "button", text: label, onclick: () => show(id) });
+      b.dataset.tab = id;
+      tabs.append(b);
+    });
+    page.append(tabs, overview, insights);
+    P.showProfileTab = (which) => { show(which); if (which === "insights") tabs.scrollIntoView({ block: "start", behavior: P.calm() ? "auto" : "smooth" }); };
+    root = overview;
     root.append(feedPanel(rows));
 
     // Last 24 prompts as bars, then the monthly trend.
@@ -111,6 +140,8 @@
 
     root.append(h("div", { class: "grid2" }, toneBubbles(), improvePanel()));
     root.append(projectsMini());
+    show(P.wantInsights ? "insights" : "overview");
+    P.wantInsights = false;
   };
 
   // ── Your prompt sign: a zodiac-style read of how you prompt ─────────────
