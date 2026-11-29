@@ -24,7 +24,7 @@ pompy = "pompy.cli:main"
 include = ["pompy*"]
 
 [tool.setuptools.package-data]
-pompy = ["dashboard/*.html", "dashboard/*.js"]
+pompy = ["dashboard/*.html", "dashboard/*.js", "serve_shim.js"]
 
 [tool.ruff]
 line-length = 100
