@@ -26,6 +26,11 @@ BUCKETS = [(1, 5, "1–5"), (6, 15, "6–15"), (16, 40, "16–40"), (41, 10**9, 
 TOP_CHATS = 10
 
 
+def _clip(text: str, limit: int = 70) -> str:
+    one = " ".join((text or "").split())
+    return one if len(one) <= limit else one[: limit - 1] + "…"
+
+
 def _blank() -> dict:
     return {k: 0 for k in KINDS} | {"total": 0}
 
@@ -96,7 +101,26 @@ def compute(conn: sqlite3.Connection, tz=None) -> dict:
         for lb, (s, c) in pos_sums.items()
     ]
 
+    first_typed: dict[str, str] = {}
     project_of = {t["session_id"]: t["project_name"] or "unknown" for t in turns}
+    # What each chat was about: its episode card's title, else the chat's own title, else the
+    # first thing you typed in it.
+    subject: dict[str, str] = {}
+    for sid, title in conn.execute("SELECT session_id, title FROM sessions"):
+        if title:
+            subject[sid] = title
+    try:
+        for sid, title in conn.execute("SELECT session_id, title FROM episode_cards"):
+            if title:
+                subject[sid] = title
+    except sqlite3.OperationalError:
+        pass  # no episode cards built yet
+    for sid, own in conn.execute(
+        "SELECT session_id, own_text FROM prompts WHERE kind = 'typed' AND ts IS NOT NULL "
+        "ORDER BY ts DESC"
+    ):
+        first_typed[sid] = own or ""  # newest first, so the last write is the chat's first prompt
+
     chats = sorted(by_chat.items(), key=lambda kv: -kv[1]["total"])[:TOP_CHATS]
     return {
         "total": total,
@@ -109,6 +133,7 @@ def compute(conn: sqlite3.Connection, tz=None) -> dict:
             {
                 "si": session_no.get(sid),
                 "project": project_of.get(sid, "unknown"),
+                "subject": _clip(subject.get(sid) or first_typed.get(sid, "")),
                 "prompts": sum(1 for p in by_session_prompts.get(sid, []) if p["kind"] == "typed"),
                 "replies": replies_per_chat[sid],
                 **acc,

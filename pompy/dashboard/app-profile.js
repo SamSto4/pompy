@@ -466,7 +466,7 @@
       topName ? ["Most went to", project(topName), `${P.fmtTok(topV.total)}, or ${Math.round((100 * topV.total) / tot)}% of everything.`] : null,
       ["Mostly spent on", "Re-reading the chat", `${t.reread_pct}%. Claude keeps no memory between replies, so each one re-sends the chat so far: that's the context window.`],
       days[0] ? ["Biggest day", P.niceDate(days[0][0], true), `${P.fmtTok(days[0][1].total)} in one day.`] : null,
-      chat ? ["Costliest chat", chat.si ? `Chat ${chat.si} · ${project(chat.project)}` : `An agent run · ${project(chat.project)}`, `${P.fmtTok(chat.total)} over ${chat.prompts} prompts and ${chat.replies} replies.`] : null,
+      chat ? ["Costliest chat", chat.subject ? chat.subject : chat.si ? `Chat ${chat.si} · ${project(chat.project)}` : `An agent run · ${project(chat.project)}`, `${project(chat.project)}: ${P.fmtTok(chat.total)} over ${chat.prompts} prompts and ${chat.replies} replies.`] : null,
       first && deep && deep !== first ? ["Where it adds up", `Prompts ${deep.label} in a chat`, `${P.fmtTok(deep.mean)} each, vs ${P.fmtTok(first.mean)} for the first five.`] : null,
       ["Next stop", "Start fresh sooner", "After about 15 prompts, open a new chat with a 3-line summary. The next prompt re-reads a summary instead of the whole chat."],
     ].filter(Boolean);
@@ -519,9 +519,9 @@
     const kinds = [["cache_read", "Re-reading the chat", "var(--primary)"], ["cache_write", "Saving new context", "var(--accent)"], ["output", "Claude writing", "var(--success)"], ["input", "New input", "var(--ink-muted)"]];
     const tot = t.total.total || 1;
     const chats = h("table", { class: "cmp" },
-      h("thead", {}, h("tr", {}, ["Chat", "Project", "Prompts", "Replies", "Tokens"].map((x) => h("th", { text: x })))),
+      h("thead", {}, h("tr", {}, ["What you worked on", "Project", "Prompts", "Replies", "Tokens"].map((x) => h("th", { text: x })))),
       h("tbody", {}, t.top_chats.map((c) => h("tr", {},
-        h("td", { text: c.si ? `Chat ${c.si}` : "Agent run", title: c.si ? "" : "A chat with no typed prompt: a subagent or tool run" }), h("td", { text: project(c.project) }), h("td", { class: "num", text: c.prompts }),
+        h("td", { class: "chat-subject", title: c.subject || "" }, c.subject ? c.subject : c.si ? `Chat ${c.si}` : "An agent run (no typed prompt)"), h("td", { text: project(c.project) }), h("td", { class: "num", text: c.prompts }),
         h("td", { class: "num", text: c.replies }), h("td", { class: "num", text: P.fmtTok(c.total) })))));
     return [
       h("h2", { class: "section-title", text: "Tokens" }),

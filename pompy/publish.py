@@ -365,6 +365,8 @@ def build_bundle(conn: sqlite3.Connection, tz=None, now: datetime | None = None)
     # Exact token use per prompt, from the API's own numbers on each reply (pompy/tokens.py).
     tk = tokens.compute(conn, tz)
     per_prompt = tk.pop("per_prompt")
+    for chat in tk["top_chats"]:
+        chat["subject"] = redact(chat["subject"])
     for r in rows:
         if per_prompt.get(r["u"]):
             r["tk"] = per_prompt[r["u"]]

@@ -47,5 +47,6 @@ def test_each_reply_is_credited_to_one_prompt(conn):
 def test_chats_and_positions_are_shaped_for_the_dashboard(conn):
     t = tokens.compute(conn, ZoneInfo("UTC"))
     assert t["top_chats"] and all(c["si"] for c in t["top_chats"])
+    assert all(c["subject"] and len(c["subject"]) <= 70 for c in t["top_chats"])  # named by topic
     assert [b["label"] for b in t["by_position"]] == ["1–5", "6–15", "16–40", "41+"]
     assert 0 <= t["reread_pct"] <= 100
