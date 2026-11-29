@@ -50,3 +50,20 @@ def test_chats_and_positions_are_shaped_for_the_dashboard(conn):
     assert all(c["subject"] and len(c["subject"]) <= 70 for c in t["top_chats"])  # named by topic
     assert [b["label"] for b in t["by_position"]] == ["1–5", "6–15", "16–40", "41+"]
     assert 0 <= t["reread_pct"] <= 100
+
+
+def test_subagent_tokens_are_counted_apart(conn):
+    t = tokens.compute(conn, ZoneInfo("UTC"))
+    a = t["agents"]
+    # The fixture's one sub-agent file: its replies are counted, and never mixed into your own.
+    raw = conn.execute(
+        "SELECT COUNT(*), SUM(input_tokens + output_tokens + cache_read_tokens + "
+        "cache_creation_tokens) FROM agent_turns"
+    ).fetchone()
+    assert a["replies"] == raw[0] and a["total"] == (raw[1] or 0)
+    assert a["total"] == sum(a[k] for k in tokens.KINDS)
+    own = conn.execute(
+        "SELECT SUM(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens) "
+        "FROM turns WHERE ts IS NOT NULL"
+    ).fetchone()[0]
+    assert t["total"]["total"] == own

@@ -49,6 +49,7 @@ def ingest(source: Path, data: Path, copy_raw: bool = True) -> Report:
             report.files_seen += 1
             _ingest_file(conn, path, data, copy_raw, report)
         _count_subagents(conn, source)
+        _ingest_subagent_tokens(conn, source)
         conn.commit()
         from pompy import excerpts
 
@@ -69,9 +70,11 @@ def rebuild(data: Path, source: Path | None = None) -> Report:
     """
     db = data / "pompy.db"
     keep_subagents = _read_subagent_counts(db)
+    keep_agent_turns = _read_agent_turns(db)
     _delete_db(db)
     report = ingest(data / "raw", data, copy_raw=False)
     conn = store.connect(db)
+    conn.executemany("INSERT OR IGNORE INTO agent_turns VALUES (?,?,?,?,?,?,?)", keep_agent_turns)
     conn.executemany(
         "UPDATE sessions SET subagent_files = ? WHERE session_id = ?",
         [(n, sid) for sid, n in keep_subagents.items()],
@@ -158,6 +161,68 @@ def _count_subagents(conn: sqlite3.Connection, source: Path) -> None:
             "UPDATE sessions SET subagent_files = MAX(subagent_files, ?) WHERE session_id = ?",
             (n, session_dir.parent.name),
         )
+
+
+def _ingest_subagent_tokens(conn: sqlite3.Connection, source: Path) -> None:
+    """Token counts of sub-agent replies (the work a chat hands to helpers). Numbers only.
+
+    A sub-agent has its own context window, so its tokens are spent on top of the chat's own.
+    Files that have not changed size since the last run are skipped; every write is idempotent.
+    """
+    import json
+
+    for path in source.glob("*/*/subagents/*.jsonl"):
+        size = path.stat().st_size
+        seen = conn.execute("SELECT size FROM agent_files WHERE path = ?", (str(path),)).fetchone()
+        if seen and seen[0] == size:
+            continue
+        session_id = path.parent.parent.name
+        with path.open(errors="ignore") as f:
+            for line in f:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                msg = r.get("message") or {}
+                usage = msg.get("usage")
+                if r.get("type") != "assistant" or not usage or not msg.get("id"):
+                    continue
+                if msg.get("model") == "<synthetic>":
+                    continue
+                conn.execute(
+                    """INSERT INTO agent_turns VALUES (?,?,?,?,?,?,?)
+                       ON CONFLICT(message_id) DO UPDATE SET
+                         input_tokens = MAX(input_tokens, excluded.input_tokens),
+                         output_tokens = MAX(output_tokens, excluded.output_tokens),
+                         cache_read_tokens = MAX(cache_read_tokens, excluded.cache_read_tokens),
+                         cache_creation_tokens =
+                             MAX(cache_creation_tokens, excluded.cache_creation_tokens)""",
+                    (
+                        msg["id"],
+                        session_id,
+                        r.get("timestamp"),
+                        usage.get("input_tokens") or 0,
+                        usage.get("output_tokens") or 0,
+                        usage.get("cache_read_input_tokens") or 0,
+                        usage.get("cache_creation_input_tokens") or 0,
+                    ),
+                )
+        conn.execute("INSERT OR REPLACE INTO agent_files VALUES (?, ?)", (str(path), size))
+
+
+def _read_agent_turns(db: Path) -> list[tuple]:
+    """Sub-agent token rows, kept across a rebuild (their files are not in the raw copies)."""
+    if not db.exists():
+        return []
+    conn = sqlite3.connect(db)
+    try:
+        return conn.execute("SELECT * FROM agent_turns").fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        conn.close()
 
 
 def _read_subagent_counts(db: Path) -> dict[str, int]:

@@ -391,7 +391,7 @@
         h("button", { class: "btn primary", type: "button", text: "Open token roadmap", onclick: (e) => openRoadmap(e.currentTarget) })),
       h("div", { class: "tok-row", role: "button", tabindex: 0, "aria-label": "Open token roadmap", style: "cursor:pointer",
         onclick: (e) => openRoadmap(e.currentTarget), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRoadmap(e.currentTarget); } } },
-        h("div", { class: "tile" }, h("div", { class: "label", text: "All time" }), big, h("div", { class: "sub", text: `${t.reread_pct}% was Claude re-reading the chat` })),
+        h("div", { class: "tile" }, h("div", { class: "label", text: "All time" }), big, h("div", { class: "sub", text: t.agents && t.agents.total ? `in your chats, plus ${P.fmtTok(t.agents.total)} by sub-agents` : `${t.reread_pct}% was Claude re-reading the chat` })),
         h("div", { class: "tile" }, h("div", { class: "label", text: "This week" }), h("div", { class: "value", text: P.fmtTok(wk) }),
           h("div", { class: "sub" }, prev ? h("span", { class: wk <= prev ? "better" : "worse", text: wk <= prev ? `▼ ${Math.round(100 - (100 * wk) / prev)}% vs last week` : `▲ ${Math.round((100 * wk) / prev - 100)}% vs last week` }) : "no data last week")),
         h("div", { class: "tile" }, h("div", { class: "label", text: "Per prompt" }), h("div", { class: "value", text: P.fmtTok(per) }), h("div", { class: "sub", text: "typical prompt, all replies included" }))),
@@ -402,7 +402,9 @@
   // context, writing, new input). Ribbon widths are the real token counts.
   const KINDS = [["cache_read", "Re-reading the chat", "var(--primary)"], ["cache_write", "Saving new context", "var(--accent)"], ["output", "Claude writing", "var(--success)"], ["input", "New input", "var(--ink-muted)"]];
   function roadmapFlow(t) {
-    const tot = t.total.total || 1;
+    const ag = t.agents && t.agents.total ? t.agents : null;
+    const tot = (t.total.total || 1) + (ag ? ag.total : 0);
+    const sumK = (k) => t.total[k] + (ag ? ag[k] : 0);
     const projs = Object.entries(t.by_project);
     const top = projs.slice(0, 5);
     const rest = projs.slice(5);
@@ -411,6 +413,8 @@
       rest.forEach(([, v]) => Object.keys(o).forEach((k) => (o[k] += v[k] || 0)));
       top.push([`${rest.length} other projects`, o]);
     }
+    // Helpers Claude started (sub-agents): each has its own context window, so they sit apart.
+    if (ag) top.push(["Sub-agent helpers", ag, true]);
     const W = 900, H = 380, NW = 14, GAP = 10, X0 = 20, X1 = 420, X2 = W - 20 - NW;
     const usable = H - GAP * (top.length - 1);
     const sc = (v) => (usable * v) / tot;
@@ -422,7 +426,7 @@
     // Middle: projects; right: kinds.
     let yL = 0, yM = 0;
     const kindY = {}; let yR = 0;
-    const kindH = KINDS.map(([k]) => sc(t.total[k]));
+    const kindH = KINDS.map(([k]) => sc(sumK(k)));
     const rGap = (H - kindH.reduce((a, b) => a + b, 0)) / Math.max(1, KINDS.length - 1);
     KINDS.forEach(([k], i) => { kindY[k] = yR; yR += kindH[i] + rGap; });
     const kindFill = { ...kindY };
@@ -432,9 +436,9 @@
       return s("path", { class: "rib", d, fill: color, "fill-opacity": 0.28, style: `animation-delay:${i * 40}ms` }, s("title", {}, title));
     };
     let i = 0;
-    top.forEach(([name, v]) => {
+    top.forEach(([name, v, helper]) => {
       const hgt = Math.max(1.5, sc(v.total));
-      svg.append(ribbon(X0 + NW, yL, X1, yM, hgt, "var(--primary)", `${project(name)}: ${P.fmtTok(v.total)} (${((100 * v.total) / tot).toFixed(1)}%)`, i++));
+      svg.append(ribbon(X0 + NW, yL, X1, yM, hgt, helper ? "var(--ink-muted)" : "var(--primary)", `${project(name)}: ${P.fmtTok(v.total)} (${((100 * v.total) / tot).toFixed(1)}%)`, i++));
       yL += hgt;
       // This project's tokens split by kind, flowing right.
       let yy = yM;
@@ -444,26 +448,29 @@
         svg.append(ribbon(X1 + NW, yy, X2, kindFill[k], w, color, `${project(name)} → ${label}: ${P.fmtTok(v[k])}`, i++));
         yy += w; kindFill[k] += w;
       });
-      svg.append(s("rect", { x: X1, y: yM, width: NW, height: hgt, rx: 3, fill: "var(--primary)" }));
+      svg.append(s("rect", { x: X1, y: yM, width: NW, height: hgt, rx: 3, fill: helper ? "var(--ink-muted)" : "var(--primary)" }));
       if (hgt >= 14) svg.append(s("text", { x: X1 - 8, y: yM + hgt / 2 + 4, "text-anchor": "end", class: "strong" }, `${project(name).slice(0, 26)} · ${P.fmtTok(v.total)}`));
       yM += hgt + GAP;
     });
     KINDS.forEach(([k, label, color], j) => {
       if (kindH[j] < 0.5) return;
       svg.append(s("rect", { x: X2, y: kindY[k], width: NW, height: Math.max(2, kindH[j]), rx: 3, fill: color }));
-      svg.append(s("text", { x: X2 - 8, y: kindY[k] + Math.max(2, kindH[j]) / 2 + 4, "text-anchor": "end", class: "strong" }, `${label} · ${((100 * t.total[k]) / tot).toFixed(1)}%`));
+      svg.append(s("text", { x: X2 - 8, y: kindY[k] + Math.max(2, kindH[j]) / 2 + 4, "text-anchor": "end", class: "strong" }, `${label} · ${((100 * sumK(k)) / tot).toFixed(1)}%`));
     });
     return svg;
   }
   function roadmapStops(t) {
-    const tot = t.total.total || 1;
+    const own = t.total.total || 1;
+    const ag = t.agents && t.agents.total ? t.agents : null;
+    const tot = own + (ag ? ag.total : 0);
     const [topName, topV] = Object.entries(t.by_project)[0] || [];
     const days = Object.entries(t.by_day).sort((a, b) => b[1].total - a[1].total);
     const chat = t.top_chats[0];
     const first = t.by_position[0], deep = [...t.by_position].reverse().find((x) => x.mean && x.prompts >= 5);
     const stops = [
-      ["Start", `${P.fmtTok(tot)} tokens`, `Every reply Claude sent from ${P.niceDate(P.D.meta.first_day, true)} to ${P.niceDate(P.D.meta.last_day, true)}, ${t.replies.toLocaleString()} replies in all.`],
-      topName ? ["Most went to", project(topName), `${P.fmtTok(topV.total)}, or ${Math.round((100 * topV.total) / tot)}% of everything.`] : null,
+      ["Start", `${P.fmtTok(tot)} tokens`, `${P.fmtTok(own)} in your own chats (${t.replies.toLocaleString()} replies)${ag ? `, plus ${P.fmtTok(ag.total)} by sub-agent helpers` : ""}.`],
+      ag ? ["Handed to helpers", `${P.fmtTok(ag.total)} tokens`, `${Math.round((100 * ag.total) / tot)}% of everything. Each sub-agent starts with its own context window and re-reads it on every step, so delegating is not free.`] : null,
+      topName ? ["Most went to", project(topName), `${P.fmtTok(topV.total)}, or ${Math.round((100 * topV.total) / own)}% of your own chats.`] : null,
       ["Mostly spent on", "Re-reading the chat", `${t.reread_pct}%. Claude keeps no memory between replies, so each one re-sends the chat so far: that's the context window.`],
       days[0] ? ["Biggest day", P.niceDate(days[0][0], true), `${P.fmtTok(days[0][1].total)} in one day.`] : null,
       chat ? ["Costliest chat", chat.subject ? chat.subject : chat.si ? `Chat ${chat.si} · ${project(chat.project)}` : `An agent run · ${project(chat.project)}`, `${project(chat.project)}: ${P.fmtTok(chat.total)} over ${chat.prompts} prompts and ${chat.replies} replies.`] : null,
@@ -487,7 +494,7 @@
       h("div", { class: "chart-scroll" }, roadmapFlow(t)),
       h("div", { class: "chips small" }, KINDS.map(([k, l, c]) => h("span", { class: "legend" }, h("i", { class: "dot sq", style: `background:${c}` }), l))),
       roadmapStops(t),
-      h("p", { class: "small muted", text: "Why re-reading is so big: Claude keeps nothing between replies, so each reply (and each tool call inside it) re-sends the whole chat. Re-read tokens are the cheapest kind, about a tenth of the price of new input, so this is a share of tokens, not of cost. Counts cover your own chats in Claude Code; work done by subagents is not included yet." }),
+      h("p", { class: "small muted", text: "Why re-reading is so big: Claude keeps nothing between replies, so each reply (and each tool call inside it) re-sends the whole chat. Re-read tokens are the cheapest kind, about a tenth of the price of new input, so this is a share of tokens, not of cost. The grey band is work Claude handed to sub-agent helpers." }),
       h("div", { class: "controls" }, h("a", { class: "btn", href: "#analytics", text: "All token details", onclick: () => dlg.close() })));
     const done = () => { dlg.remove(); if (from && from.focus) from.focus(); };
     close.addEventListener("click", () => dlg.close());
@@ -525,7 +532,7 @@
         h("td", { class: "num", text: c.replies }), h("td", { class: "num", text: P.fmtTok(c.total) })))));
     return [
       h("h2", { class: "section-title", text: "Tokens" }),
-      h("p", { class: "lede", text: `Exact counts from Claude Code's own records: ${P.fmtTok(tot)} tokens over ${t.replies.toLocaleString()} replies. Chats in the Claude app aren't included: they don't record tokens.` }),
+      h("p", { class: "lede", text: `Exact counts from Claude Code's own records: ${P.fmtTok(tot)} tokens over ${t.replies.toLocaleString()} replies in your own chats${t.agents && t.agents.total ? `, plus ${P.fmtTok(t.agents.total)} used by sub-agent helpers Claude started (${t.agents.replies.toLocaleString()} replies)` : ""}. Chats in the Claude app aren't included: they don't record tokens.` }),
       h("div", { class: "grid2" },
         P.panel("Where they go", "every reply re-sends the chat so far",
           h("div", { class: "tone", role: "img", "aria-label": kinds.map(([k, l]) => `${l}: ${Math.round((100 * t.total[k]) / tot)}%`).join(", ") },

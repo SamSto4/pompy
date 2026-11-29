@@ -132,6 +132,16 @@ CREATE TABLE IF NOT EXISTS replies (  -- what Claude said back, one row per reco
     ts          TEXT,
     text        TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_turns (  -- replies by sub-agents: token counts only, no text
+    message_id            TEXT PRIMARY KEY,
+    session_id            TEXT NOT NULL,  -- the chat that started the sub-agent
+    ts                    TEXT,
+    input_tokens          INTEGER,
+    output_tokens         INTEGER,
+    cache_read_tokens     INTEGER,
+    cache_creation_tokens INTEGER
+);
+CREATE TABLE IF NOT EXISTS agent_files (path TEXT PRIMARY KEY, size INTEGER);
 CREATE TABLE IF NOT EXISTS events (
     uuid       TEXT NOT NULL,
     session_id TEXT NOT NULL,
