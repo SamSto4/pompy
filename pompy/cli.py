@@ -596,6 +596,41 @@ def _cmd_check(args: argparse.Namespace) -> None:
     print(score.render_check(text, score.score_text(text)))
 
 
+def _cmd_serve(args: argparse.Namespace) -> None:
+    from zoneinfo import ZoneInfo
+
+    from pompy import serve
+
+    serve.run(
+        args.port,
+        ZoneInfo(args.tz) if args.tz else None,
+        open_browser=not args.no_open,
+        update=not args.no_refresh,
+    )
+
+
+def _cmd_feedback(args: argparse.Namespace) -> None:
+    import json
+
+    from pompy import serve
+
+    notes = serve.read_feedback()
+    fixes = {k: v for k, v in serve.LocalStore(serve.store_path()).all().items() if k[:3] == "fb~"}
+    if args.json:
+        print(json.dumps({"notes": notes, "score_corrections": list(fixes.values())}, indent=2))
+        return
+    if not notes and not fixes:
+        print("No feedback yet. Leave some with the Feedback button in `pompy serve`.")
+        return
+    from datetime import datetime
+
+    for n in notes:
+        when = datetime.fromisoformat(n["at"]).astimezone().strftime("%d %b %H:%M")  # local time
+        print(f"[{when}] ({n.get('where') or 'home'}) {n['text']}")
+    if fixes:
+        print(f"\n{len(fixes)} score corrections from the Prompts page (Pompy got this wrong?).")
+
+
 def main() -> None:
     from pompy.working_set import PERIOD_HELP
 
@@ -777,6 +812,21 @@ def main() -> None:
     p_check = sub.add_parser("check", help="score a draft prompt before you send it")
     p_check.add_argument("text", nargs="+", help="the draft prompt (quote it)")
     p_check.set_defaults(func=_cmd_check)
+
+    p_serve = sub.add_parser(
+        "serve", help="run the dashboard as a local web app on http://localhost (this Mac only)"
+    )
+    p_serve.add_argument("--port", type=int, default=8765, help="port (default: 8765)")
+    p_serve.add_argument("--tz", help="time zone for dates (default: this Mac's)")
+    p_serve.add_argument("--no-open", action="store_true", help="don't open the browser")
+    p_serve.add_argument(
+        "--no-refresh", action="store_true", help="don't read new chats from ~/.claude at start"
+    )
+    p_serve.set_defaults(func=_cmd_serve)
+
+    p_fb = sub.add_parser("feedback", help="read the feedback you left in `pompy serve`")
+    p_fb.add_argument("--json", action="store_true", help="machine-readable output")
+    p_fb.set_defaults(func=_cmd_feedback)
 
     args = parser.parse_args()
     if args.command is None:

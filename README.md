@@ -28,6 +28,8 @@ pompy compare this-month     # this month vs everything before: are you improvin
 pompy context "nav bar bug"  # build a working set (short-term memory) and see what went in
 pompy check "fix the bug"    # score a draft prompt
 pompy publish                # build the Pompy Dashboard in out/dashboard/ (local only)
+pompy serve                  # the dashboard as a local web app on http://localhost:8765
+pompy feedback               # read the notes you left with its Feedback button
 pompy similar "fix the nav"  # past prompts like this, what happened, and a tip (logged, no text)
 pompy impact                 # did the tips help? shown vs held back; which tips you act on
 ```

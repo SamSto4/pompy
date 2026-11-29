@@ -1,0 +1,329 @@
+"""`pompy serve`: the Pompy Dashboard as a local web app on this Mac (http://localhost:8765).
+
+`pompy publish` takes a snapshot of long-term memory and leaves it in a folder for the artifact.
+`serve` reads the same memory on demand instead: every page load builds the data bundle from the
+SQLite store as it is now, and the "Refresh" button pulls new lines in from ~/.claude first.
+
+The page is the very same one the artifact shows. On the artifact, Claude's runtime gives it
+`window.claude` (a private database, who you are, and "ask Claude"). Here a small shim gives it
+the same three things, backed by this Mac instead:
+
+- db + user -> `data/local_store.json`: your saved plans, picture, rewrites and score
+  corrections. This is a new *write path* into memory: what you tell Pompy is kept and can be
+  read back (`pompy feedback`), so it can shape what Pompy learns next.
+- sample -> the Anthropic API, only if ANTHROPIC_API_KEY and the `agent` extra are set up.
+  Without them the page says asking Claude isn't available, as before.
+
+Nothing listens beyond this Mac: the server binds 127.0.0.1, only answers requests whose Host is
+localhost (so a web page can't reach it through DNS tricks), only accepts writes from its own
+page, and only serves a fixed list of files.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import threading
+import webbrowser
+from datetime import UTC, datetime
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from pompy import config, publish
+
+DEFAULT_PORT = 8765
+SHIM = Path(__file__).parent / "serve_shim.js"
+MAX_BODY = 8 * 1024 * 1024  # an uploaded profile picture is the biggest thing the page saves
+_KEY_RE = re.compile(r"^[A-Za-z0-9~._-]{1,160}$")
+_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
+
+
+def store_path() -> Path:
+    return config.data_dir() / "local_store.json"
+
+
+def feedback_path() -> Path:
+    return config.data_dir() / "feedback.jsonl"
+
+
+# ── The local store: one JSON file, written atomically ──────────────────────
+
+
+class LocalStore:
+    """What the page saves (plans, picture, rewrites, corrections), keyed like the artifact db."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = threading.Lock()
+
+    def _read(self) -> dict:
+        try:
+            return json.loads(self.path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def get(self, key: str):
+        with self._lock:
+            return self._read().get(key)
+
+    def set(self, key: str, value) -> None:
+        with self._lock:
+            data = self._read()
+            if value is None:
+                data.pop(key, None)
+            else:
+                data[key] = value
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+            os.replace(tmp, self.path)  # a crash mid-write never leaves half a file
+
+    def all(self) -> dict:
+        with self._lock:
+            return self._read()
+
+
+def add_feedback(text: str, where: str = "") -> dict:
+    """A note for whoever works on Pompy next (you, or Claude in a chat)."""
+    entry = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "where": where, "text": text}
+    path = feedback_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def read_feedback() -> list[dict]:
+    try:
+        lines = feedback_path().read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+# ── The data bundle, rebuilt when the memory store changes ──────────────────
+
+
+class Bundle:
+    """Builds data.json from the store on demand; reuses it until the database changes."""
+
+    def __init__(self, tz=None):
+        self.tz = tz
+        self._lock = threading.Lock()
+        self._key = None
+        self._body = b""
+
+    def _db(self) -> Path:
+        return config.data_dir() / "pompy.db"
+
+    def _stamp(self):
+        db = self._db()
+        return tuple(
+            (p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None
+            for p in (db, db.with_name(db.name + "-wal"))
+        )
+
+    def body(self) -> bytes:
+        if not self._db().exists():
+            raise FileNotFoundError("No memory store yet: run `pompy ingest` first.")
+        with self._lock:
+            key = self._stamp()
+            if key != self._key:
+                conn = sqlite3.connect(self._db())  # short-lived: the notch writes here too
+                try:
+                    bundle = publish.build_bundle(conn, self.tz)
+                finally:
+                    conn.close()
+                self._body = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode()
+                self._key = key
+            return self._body
+
+
+def refresh() -> dict:
+    """Read new transcript lines from ~/.claude into the store (`pompy refresh`, warm path)."""
+    from pompy.ingest import ingest
+
+    report = ingest(config.source_dir(), config.data_dir())
+    return {"new_prompts": report.new["prompt"], "exchanges": report.excerpts}
+
+
+def sample(prompt: str) -> dict:
+    """Ask Claude, if this Mac is set up for it. Raises LookupError when it isn't.
+
+    An empty prompt only asks whether Claude is reachable, without calling the API."""
+    from pompy import think
+
+    think.load_env()
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise LookupError("no_key")
+    try:
+        import anthropic
+    except ImportError:
+        raise LookupError("no_sdk") from None
+    if not prompt.strip():
+        return {"text": "", "ready": True}
+    from pompy.facts import DEFAULT_MODEL
+
+    msg = anthropic.Anthropic().messages.create(
+        model=DEFAULT_MODEL, max_tokens=1200, messages=[{"role": "user", "content": prompt}]
+    )
+    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+    return {"text": text, "truncated": msg.stop_reason == "max_tokens"}
+
+
+# ── HTTP ────────────────────────────────────────────────────────────────────
+
+
+def _page_files() -> dict[str, Path]:
+    """The fixed list of files the server will hand out: the dashboard's own page and scripts."""
+    files = {
+        p.name: p for p in publish.TEMPLATE_DIR.iterdir() if p.suffix in _TYPES and p.is_file()
+    }
+    files["local-shim.js"] = SHIM
+    return files
+
+
+def _index_html(path: Path) -> bytes:
+    """The artifact page, with the local shim loaded before anything asks for `window.claude`."""
+    html = path.read_text()
+    tag = '<script src="local-shim.js"></script>\n'
+    i = html.find("<script")
+    html = html[:i] + tag + html[i:] if i >= 0 else html + tag
+    return html.encode()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Pompy"
+    store: LocalStore
+    bundle: Bundle
+    quiet = True
+
+    def log_message(self, fmt, *args):
+        if not self.quiet:
+            super().log_message(fmt, *args)
+
+    # Guards: only this Mac, only this page.
+    def _allowed_hosts(self) -> set[str]:
+        port = self.server.server_address[1]
+        return {f"{h}:{port}" for h in ("localhost", "127.0.0.1")}
+
+    def _host_ok(self) -> bool:
+        return self.headers.get("Host", "") in self._allowed_hosts()
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        return origin is not None and origin.removeprefix("http://") in self._allowed_hosts()
+
+    def _send(self, status: int, body: bytes, ctype: str = "application/json") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status: int, obj) -> None:
+        self._send(status, json.dumps(obj, ensure_ascii=False).encode())
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            raise ValueError("too big")
+        return json.loads(self.rfile.read(n) or b"null")
+
+    def do_GET(self):  # noqa: N802 (http.server's naming)
+        if not self._host_ok():
+            return self._json(HTTPStatus.FORBIDDEN, {"error": "host"})
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/api/store/"):
+            key = path.removeprefix("/api/store/")
+            if not _KEY_RE.match(key):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "key"})
+            return self._json(HTTPStatus.OK, {"value": self.store.get(key)})
+        if path == "/data.json":
+            try:
+                return self._send(HTTPStatus.OK, self.bundle.body())
+            except FileNotFoundError as e:
+                return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(e)})
+        name = "index.html" if path == "/" else path.lstrip("/")
+        files = _page_files()
+        if name not in files:  # a fixed list: no path from the URL ever reaches the disk
+            return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        f = files[name]
+        body = _index_html(f) if name == "index.html" else f.read_bytes()
+        self._send(HTTPStatus.OK, body, _TYPES[f.suffix])
+
+    def _write(self, method: str):
+        if not self._host_ok() or not self._origin_ok():
+            return self._json(HTTPStatus.FORBIDDEN, {"error": "origin"})
+        path = self.path.split("?", 1)[0]
+        try:
+            body = self._body()
+        except ValueError:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": "body"})
+        if path.startswith("/api/store/") and method in ("PUT", "DELETE"):
+            key = path.removeprefix("/api/store/")
+            if not _KEY_RE.match(key):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "key"})
+            self.store.set(key, None if method == "DELETE" else body)
+            return self._json(HTTPStatus.OK, {"ok": True})
+        if method != "POST":
+            return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        if path == "/api/feedback":
+            text = str((body or {}).get("text", "")).strip()
+            if not text:
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "empty"})
+            where = str((body or {}).get("where", ""))[:200]
+            return self._json(HTTPStatus.OK, add_feedback(text[:5000], where))
+        if path == "/api/refresh":
+            return self._json(HTTPStatus.OK, refresh())
+        if path == "/api/sample":
+            try:
+                return self._json(HTTPStatus.OK, sample(str((body or {}).get("prompt", ""))))
+            except LookupError as e:
+                return self._json(HTTPStatus.NOT_IMPLEMENTED, {"error": str(e)})
+            except Exception as e:  # the API said no: tell the page, keep serving
+                return self._json(HTTPStatus.BAD_GATEWAY, {"error": type(e).__name__})
+        return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+    def do_POST(self):  # noqa: N802
+        self._write("POST")
+
+    def do_PUT(self):  # noqa: N802
+        self._write("PUT")
+
+    def do_DELETE(self):  # noqa: N802
+        self._write("DELETE")
+
+
+def make_server(port: int = DEFAULT_PORT, tz=None, quiet: bool = True) -> ThreadingHTTPServer:
+    """A server bound to this Mac only. Port 0 picks a free one (the tests use that)."""
+    handler = type(
+        "PompyHandler",
+        (Handler,),
+        {"store": LocalStore(store_path()), "bundle": Bundle(tz), "quiet": quiet},
+    )
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+def run(port: int = DEFAULT_PORT, tz=None, open_browser: bool = True, update: bool = True):
+    if update:
+        r = refresh()
+        print(f"Read ~/.claude: {r['new_prompts']} new prompts.")
+    server = make_server(port, tz, quiet=True)
+    url = f"http://localhost:{server.server_address[1]}/"
+    print(f"Pompy is running at {url}  (only this Mac can reach it; Ctrl+C to stop)")
+    print(f"  Your saves and feedback go to {config.data_dir()} (private, git-ignored).")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nPompy stopped.")
+    finally:
+        server.server_close()
