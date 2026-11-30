@@ -614,6 +614,15 @@ def _cmd_feedback(args: argparse.Namespace) -> None:
 
     from pompy import serve
 
+    if args.add:
+        import sys
+
+        text = sys.stdin.read() if args.add == ["-"] else " ".join(args.add)  # "-": from stdin
+        if not text.strip():
+            raise SystemExit("Nothing to save.")
+        serve.add_feedback(text.strip()[:5000], args.where or "")
+        print("Feedback saved on this Mac. Thanks.")
+        return
     notes = serve.read_feedback()
     fixes = {k: v for k, v in serve.LocalStore(serve.store_path()).all().items() if k[:3] == "fb~"}
     if args.json:
@@ -629,6 +638,18 @@ def _cmd_feedback(args: argparse.Namespace) -> None:
         print(f"[{when}] ({n.get('where') or 'home'}) {n['text']}")
     if fixes:
         print(f"\n{len(fixes)} score corrections from the Prompts page (Pompy got this wrong?).")
+
+
+def _cmd_draft(args: argparse.Namespace) -> None:
+    import sys
+
+    from pompy import serve
+
+    text = sys.stdin.read().strip()
+    if not text:
+        raise SystemExit("Nothing to hand over: pipe the prompt in on stdin.")
+    serve.save_draft(text[:20000])
+    print("Saved for Pompy's Better prompt; the app picks it up once.")
 
 
 def main() -> None:
@@ -828,7 +849,16 @@ def main() -> None:
 
     p_fb = sub.add_parser("feedback", help="read the feedback you left in `pompy serve`")
     p_fb.add_argument("--json", action="store_true", help="machine-readable output")
+    p_fb.add_argument(
+        "--add", nargs="+", metavar="NOTE", help="save a note (- reads it from stdin)"
+    )
+    p_fb.add_argument("--where", help="where the note is about (the mod passes the project)")
     p_fb.set_defaults(func=_cmd_feedback)
+
+    p_draft = sub.add_parser(
+        "draft", help="hand a prompt (stdin) to the local app's Better prompt, read once"
+    )
+    p_draft.set_defaults(func=_cmd_draft)
 
     args = parser.parse_args()
     if args.command is None:

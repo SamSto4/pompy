@@ -125,6 +125,16 @@
     });
     document.body.append(box, wrap);
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bar);
-  else bar();
+  // A prompt handed over from the Claude Code mod ("Plan this in Pompy"): open it in Better prompt.
+  async function pickUpDraft() {
+    const { text } = await api("GET", "/api/draft").catch(() => ({}));
+    if (!text) return;
+    const P = window.Pompy;
+    if (P && P.useDraft) return P.useDraft(text); // the page is built: fill the box now
+    if (P) P.prefill = text; // not yet: the Better prompt box reads this when it is built
+    if (location.hash !== "#write") location.hash = "write";
+  }
+  const boot = () => { bar(); pickUpDraft(); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();
