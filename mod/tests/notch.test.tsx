@@ -36,8 +36,8 @@ test('with review off, sending never holds: it goes through, is scored, and logg
   expect(sent).toEqual([VAGUE])
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Next time add: / })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\/10/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\/100/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Main issue: / })).toBeDefined()
   await ui.unmount()
 })
 
@@ -50,12 +50,10 @@ test('short replies are not scored or logged', async ($, on) => {
   await ui.unmount()
 })
 
-test('a direction set by command shows in the notch', async ($, on) => {
+test('a direction set by command is confirmed', async ($, on) => {
   await world($, on)
-  await $.command.run({ command: 'pompy-direction', args: 'ship the profile page' })
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /ship the profile page/ })).toBeDefined()
-  await ui.unmount()
+  const r = await $.command.run({ command: 'pompy-direction', args: 'ship the profile page' })
+  expect(r.text).toContain('ship the profile page')
 })
 
 test('an unknown /pompy-review word changes nothing', async ($, on) => {
@@ -73,24 +71,5 @@ test('!! skips only the hold: the prompt is still scored', async ($, on) => {
   expect(sent).toEqual([VAGUE])
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeDefined()
-  await ui.unmount()
-})
-
-
-test('what to add comes from your own misses in this project first', async ($, on) => {
-  mock.store(on)
-  mock.clock(on, { now: Date.parse('2026-11-26T09:00:00Z') })
-  on('session.cwd', () => ({ value: '/projects/demo-app' }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  const base = JSON.parse(PROFILE_JSON)
-  // Made up: three replies in this project missed after prompts with no constraints.
-  base.prompts = [1, 2, 3].map(i => ({ u: `x${i}`, p: 'demo-app', lk: 'constraints', k: 'typed', r: 'task', s: 1 }))
-  on('fs.read', () => ({ value: JSON.stringify(base) }))
-  on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
-  await $.session.start({ source: 'startup', cwd: '/projects/demo-app' } as any).catch(() => {})
-  await reviewOff($)
-  await $.prompt.submit({ text: VAGUE })
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /Next time add: constraints/ })).toBeDefined()
   await ui.unmount()
 })

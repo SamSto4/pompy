@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { PROFILE_JSON } from './profile'
 
-// The mod and the local app (`pompy serve`): /pompy-web, /pompy-feedback, "Plan this in Pompy".
+// The mod and the local app (`pompy serve`): /pompy-web and /pompy-feedback.
 const BAND = { plugin: 'pompy', component: 'AbovePrompt', props: {} } as const
 const VAGUE = 'fix the nav bar on mobile'
 const URL = 'http://127.0.0.1:8766/'
@@ -83,22 +83,7 @@ test('/pompy-feedback with no note explains how to use it', async ($, on) => {
   expect(runs.some(x => x.argv[1] === 'feedback')).toBe(false)
 })
 
-for (const surface of ['terminal', 'desktop'] as const) {
-  test(`a vague prompt offers "Plan this in Pompy", which hands it over and opens Better prompt (${surface})`, async ($, on) => {
-    const { runs } = await world($, on, { running: true })
-    await $.command.run({ command: 'pompy-review', args: 'off' })
-    await $.prompt.submit({ text: VAGUE })
-    const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'plan' })
-    const draft = runs.find(x => x.argv[1] === 'draft')
-    expect(draft?.stdin).toBe(VAGUE)
-    expect(opened(runs)).toEqual([URL + '#write'])
-    expect(await ui.find({ type: 'Text', text: /Opened in Pompy/ })).toBeDefined()
-    await ui.unmount()
-  })
-}
-
-test('a clear prompt gets no plan button, and nothing is ever held', async ($, on) => {
+test('a clear prompt is never held', async ($, on) => {
   await world($, on, { running: true })
   const clear =
     'In src/nav.tsx the mobile menu does not close after a tap; it should close. Keep the desktop menu ' +
@@ -106,7 +91,4 @@ test('a clear prompt gets no plan button, and nothing is ever held', async ($, o
     'For example, tapping "Home" should close it. The error: TypeError: menu is undefined.'
   const r = await $.prompt.submit({ text: clear })
   expect(r.text).toBe(clear)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ key: 'plan' })).toBeUndefined()
-  await ui.unmount()
 })

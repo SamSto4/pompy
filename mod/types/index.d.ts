@@ -1,24 +1,38 @@
-/** What the notch shows for a prompt: its role, score, and the checks to add. */
+/** The rubric's readout for a task prompt (mirrors `Lens` in hooks/rubric.ts). */
+export type Lens = {
+  type: 'bugfix' | 'feature' | 'refactor' | 'test' | 'docs' | 'question' | 'ops'
+  confidence: number
+  /** Prompt readiness, 0 to 100. */
+  score: number
+  grade: 'A' | 'B' | 'C' | 'D'
+  dims: { key: 'target' | 'symptom' | 'done' | 'constraints' | 'verification' | 'context' | 'clarity'; level: number; weight: number }[]
+  main: string | null
+  missing: string[]
+  ask: string[]
+  rewrite: string | null
+  blanks: number
+  success: string
+}
+
+/** What the notch shows for a prompt: its role and, for a task, the rubric's readout. */
 export type Verdict = {
   /** 'task' prompts get a score; replies, routines and the like do not. */
   role: string
-  /** 0 to 7 checks (shown out of 10), or null when the prompt is not a task. */
+  /** The old 7-check score (0 to 7), kept for the panel's history; null without Pompy data. */
   score: number | null
   /** The first check to add, weakest habit first. */
   next: { name: string; label: string; tip: string } | null
   /** Up to three checks to add, the ones that made your replies miss first. */
   adds: { name: string; label: string; tip: string }[]
-  /** Why the first one matters for you, from your history (or its tip). */
-  hint?: string | null
+  /** Readiness out of 100, main issue, missing, questions, rewrite, success check (tasks only). */
+  lens: Lens | null
 }
 
 /** A prompt held at send time by the hold gate (unless /pompy-review is off). */
 export type Held = {
   text: string
-  score: number
-  tips: { name: string; label: string; tip: string }[]
-  improved: string | null
-  improvedScore: number | null
+  /** The rubric's full readout for it. */
+  lens: Lens
   backInBox: boolean
   /** Why the gate held it ("Starting a new task", "A multi-step ask"). */
   why: string[]
@@ -34,8 +48,12 @@ export type Held = {
 export type Logged = {
   /** When it was sent, ms since the epoch. */
   at: number
-  /** 0 to 7 checks. */
+  /** 0 to 7 checks (the old Prompt Score). */
   s: number
+  /** Prompt readiness, 0 to 100 (rubric v3). */
+  r?: number
+  /** The rubric's task type ('bugfix', 'feature'...). */
+  t?: string
   /** The checks it lacked, weakest habit first (up to three). */
   missing: string[]
   /** The folder's last name. */
@@ -45,19 +63,6 @@ export type Logged = {
   /** 1 when it was held first and then sent. */
   h?: 0 | 1
 }
-
-/** What happened with past prompts like the one just sent (from `pompy similar`). */
-export type Recall = {
-  count: number
-  wentWrong: number
-  lesson: string | null
-  learned?: { statement: string; confidence: number } | null
-  advice?: string | null
-  project?: string | null
-  example: { prompt: string; outcome: string } | null
-}
-
-export type Busy = 'idle' | 'improving'
 
 /** The panel's places. */
 export type Tab = 'profile' | 'overview' | 'ask' | 'prompts' | 'habits' | 'memory'
@@ -71,10 +76,8 @@ declare module 'claude-code' {
       verdict: Verdict | null
       lastSent: Verdict | null
       held: Held | null
-      recall: Recall | null
       reviewOn: boolean
       direction: string | null
-      busy: Busy
       note: string | null
       scoreLog: Logged[]
       /** When the snapshot last loaded (its file time). */
