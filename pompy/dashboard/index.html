@@ -414,9 +414,6 @@ ol.road li b { font: 600 17px/1.3 var(--font-display); }
 .pstat + .pstat { border-left: 1px solid var(--line); }
 .pstat b { font: 700 26px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
 .pstat span { font-size: 13px; color: var(--muted); text-align: center; }
-.traits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
-.traits > div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); }
-.traits b { font: 600 17px/1.3 var(--font-display); }
 @media (max-width: 760px) { .phead-main { grid-template-columns: auto 1fr; } .phead-score { grid-column: 1 / -1; flex-direction: row; max-width: none; } .avatar { width: 84px; height: 84px; font-size: 40px; } .pstats { grid-template-columns: repeat(2, 1fr); } .pstat:nth-child(3) { border-left: 0; } .pstat:nth-child(n+3) { border-top: 1px solid var(--line); } }
 
 @media (max-width: 560px) { .phead-main { grid-template-columns: 1fr; } .phead::before { height: 72px; } }

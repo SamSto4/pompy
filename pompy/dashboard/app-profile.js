@@ -144,12 +144,12 @@
   // Counted by rules, not guessed: your sun sign is how you most often open a prompt, your rising
   // sign the next most common, and your moon the check you include most. For fun, from real data.
   const SIGNS = {
-    commander: { name: "The Commander", glyph: "▲", line: "You lead with the verb. Claude knows who's in charge.", gift: "Fast, decisive asks", watch: "Commands skip the why" },
-    sprinter: { name: "The Sprinter", glyph: "⚡", line: "Short, quick, gone. You prompt at the speed of thought.", gift: "Momentum", watch: "Claude fills in the blanks" },
-    explorer: { name: "The Explorer", glyph: "✦", line: "You think out loud and follow the question.", gift: "Curiosity", watch: "Questions rarely say what 'done' is" },
-    diplomat: { name: "The Diplomat", glyph: "❋", line: "Polite, collaborative, a pleasure to work with.", gift: "Clear asks", watch: "Kind words can hide a vague goal" },
-    storyteller: { name: "The Storyteller", glyph: "☾", line: "You set the scene and let Claude find the plot.", gift: "Rich context", watch: "The actual ask can get lost" },
-    architect: { name: "The Architect", glyph: "◆", line: "Context, limits, a plan. You hand Claude a blueprint.", gift: "Structure", watch: "Can over-specify small things" },
+    commander: { name: "The Commander", glyph: "▲", line: "You lead with the verb. Claude knows who's in charge." },
+    sprinter: { name: "The Sprinter", glyph: "⚡", line: "Short, quick, gone. You prompt at the speed of thought." },
+    explorer: { name: "The Explorer", glyph: "✦", line: "You think out loud and follow the question." },
+    diplomat: { name: "The Diplomat", glyph: "❋", line: "Polite, collaborative, a pleasure to work with." },
+    storyteller: { name: "The Storyteller", glyph: "☾", line: "You set the scene and let Claude find the plot." },
+    architect: { name: "The Architect", glyph: "◆", line: "Context, limits, a plan. You hand Claude a blueprint." },
   };
   const STYLE_SIGN = { command: "commander", request: "diplomat", question: "explorer", statement: "storyteller" };
   function promptSign() {
@@ -279,9 +279,6 @@
         stat(st.totals.projects, "projects"),
         (() => { const k = clearStreak(rows); return k.now ? stat(k.now, "day clear streak") : stat(k.best, "best clear streak (days)"); })(),
         plansStat()),
-      h("div", { class: "traits" },
-        h("div", {}, h("span", { class: "eyebrow", text: "Your gift" }), h("b", { text: sg.sun.gift })),
-        h("div", {}, h("span", { class: "eyebrow", text: "Watch out for" }), h("b", { text: sg.sun.watch }))),
       h("p", { class: "small muted", text: "Your style comes from how your prompts usually open, counted by rules from your own chats." }));
     // A soft light follows your pointer across the card (fine pointers only; decorative).
     if (matchMedia("(hover: hover) and (pointer: fine)").matches && !P.calm()) {
