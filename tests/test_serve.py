@@ -178,6 +178,10 @@ def test_feedback_and_draft_commands(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["pompy", "feedback", "--add", "too", "noisy", "--where", "x"])
     cli.main()
     assert [(n["text"], n["where"]) for n in serve.read_feedback()] == [("too noisy", "x")]
+    monkeypatch.setattr(sys, "argv", ["pompy", "feedback", "--add", "-"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("--starts with dashes"))
+    cli.main()
+    assert serve.read_feedback()[-1]["text"] == "--starts with dashes"
     monkeypatch.setattr(sys, "argv", ["pompy", "draft"])
     monkeypatch.setattr(sys, "stdin", io.StringIO("tidy the README\n"))
     cli.main()

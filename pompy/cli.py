@@ -615,7 +615,12 @@ def _cmd_feedback(args: argparse.Namespace) -> None:
     from pompy import serve
 
     if args.add:
-        serve.add_feedback(" ".join(args.add).strip()[:5000], args.where or "")
+        import sys
+
+        text = sys.stdin.read() if args.add == ["-"] else " ".join(args.add)  # "-": from stdin
+        if not text.strip():
+            raise SystemExit("Nothing to save.")
+        serve.add_feedback(text.strip()[:5000], args.where or "")
         print("Feedback saved on this Mac. Thanks.")
         return
     notes = serve.read_feedback()
@@ -844,7 +849,9 @@ def main() -> None:
 
     p_fb = sub.add_parser("feedback", help="read the feedback you left in `pompy serve`")
     p_fb.add_argument("--json", action="store_true", help="machine-readable output")
-    p_fb.add_argument("--add", nargs="+", metavar="NOTE", help="save a note instead of reading")
+    p_fb.add_argument(
+        "--add", nargs="+", metavar="NOTE", help="save a note (- reads it from stdin)"
+    )
     p_fb.add_argument("--where", help="where the note is about (the mod passes the project)")
     p_fb.set_defaults(func=_cmd_feedback)
 
