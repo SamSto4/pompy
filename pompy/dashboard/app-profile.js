@@ -91,11 +91,7 @@
     const show = (which) => {
       if (which === "insights" && !insightsBuilt) {
         insightsBuilt = true;
-        P.views.habits(insights);
-        insights.append(h("h2", { class: "section-title", text: "What Pompy believes about you" }));
-        const learned = h("div", { class: "subview" }); P.views.learned(learned); insights.append(learned);
-        const cmp = h("div", { class: "subview" }); P.views.compare(cmp);
-        insights.append(h("details", { class: "panel fold" }, h("summary", { class: "panel-head" }, h("h2", { text: "Are you improving?" })), cmp));
+        buildInsights(insights);
       }
       overview.classList.toggle("hidden", which !== "overview");
       insights.classList.toggle("hidden", which !== "insights");
@@ -329,6 +325,40 @@
       h("div", { class: "panel-head" }, h("h2", { text: "Your feed" }), h("span", { class: "small muted", text: "your latest prompts, newest first" })),
       list, h("div", {}, more),
       nAns + nQuick ? h("p", { class: "small muted", text: `Not scored: ${nAns} answers to Claude's questions and ${nQuick} quick commands like "do it". When Claude has to ask, that counts against the prompt it asked about, not your answer.` }) : null);
+  }
+
+  // Insights holds both halves: how to prompt better, and your numbers (what was the Analytics
+  // page). A second switch keeps each half short; each is built the first time you open it.
+  function buildInsights(box) {
+    const halves = [
+      ["prompting", "Prompting", (el) => {
+        P.views.habits(el);
+        el.append(h("h2", { class: "section-title", text: "What Pompy believes about you" }));
+        const learned = h("div", { class: "subview" }); P.views.learned(learned); el.append(learned);
+        const cmp = h("div", { class: "subview" }); P.views.compare(cmp);
+        el.append(h("details", { class: "panel fold" }, h("summary", { class: "panel-head" }, h("h2", { text: "Are you improving?" })), cmp));
+      }],
+      ["numbers", "Your numbers", (el) => P.views.analytics(el)],
+    ];
+    const switcher = h("div", { class: "seg-tabs insight-switch", role: "tablist", "aria-label": "Insights" });
+    const panes = new Map(halves.map(([id]) => [id, h("div", { class: "subview hidden" })]));
+    const built = new Set();
+    P.showInsight = (which) => {
+      const [id, , build] = halves.find((x) => x[0] === which) || halves[0];
+      const pane = panes.get(id);
+      panes.forEach((el, k) => el.classList.toggle("hidden", k !== id));
+      if (!built.has(id)) { built.add(id); build(pane); }
+      pane.classList.remove("swap-in"); void pane.offsetWidth; pane.classList.add("swap-in");
+      [...switcher.children].forEach((b) => b.setAttribute("aria-selected", String(b.dataset.id === id)));
+    };
+    halves.forEach(([id, label]) => {
+      const b = h("button", { class: "seg-tab", role: "tab", type: "button", text: label, onclick: () => P.showInsight(id) });
+      b.dataset.id = id;
+      switcher.append(b);
+    });
+    box.append(switcher, ...panes.values());
+    P.showInsight(P.wantHalf || "prompting");
+    P.wantHalf = null;
   }
 
   // A little line that changes with how clear your last few prompts were. Picked from your last 5
@@ -726,8 +756,8 @@
   // ── Analytics ────────────────────────────────────────────────────────────
   P.views.analytics = function (root) {
     const st = P.D.stats, kw = P.D.keywords || {};
-    root.append(head("Analytics", "Your numbers",
-      `Usage times, models, tokens and keywords, from ${P.niceDate(P.D.meta.first_day, true)} to ${P.niceDate(P.D.meta.last_day, true)}. Times are in ${P.D.meta.timezone}.`));
+    root.append(h("div", { class: "page-head" }, h("h2", { text: "Your numbers" }), h("p", { class: "lede", text:
+      `Usage times, models, tokens and keywords, from ${P.niceDate(P.D.meta.first_day, true)} to ${P.niceDate(P.D.meta.last_day, true)}. Times are in ${P.D.meta.timezone}.` })));
     const am = st.sessions.active_minutes || {};
     root.append(h("div", { class: "tiles" },
       countTile("Prompts", st.totals.prompts, `${(st.totals.prompts_by_kind.typed || 0).toLocaleString()} typed, the rest commands`),

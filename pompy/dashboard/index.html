@@ -499,6 +499,7 @@ button.chip-btn { cursor: pointer; font: inherit; font-size: 13px; background: v
 button.chip-btn:active { transform: scale(0.96); }
 button.chip-btn.on { border-style: solid; background: color-mix(in srgb, var(--c) 16%, transparent); }
 @media (hover: hover) and (pointer: fine) { button.chip-btn:hover { background: color-mix(in srgb, var(--c) 10%, transparent); } }
+.insight-switch { align-self: flex-start; }
 /* ── Motion ─────────────────────────────────────────────────────────── */
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes grow-x { from { transform: scaleX(0.02); } }
@@ -585,7 +586,6 @@ button.chip-btn.on { border-style: solid; background: color-mix(in srgb, var(--c
       <a href="#write">Plan &amp; write</a>
       <a href="#prompts">Prompts</a>
       <a href="#projects">Projects</a>
-      <a href="#analytics">Analytics</a>
       <a href="#memory">Memory</a>
     </nav>
   </div>
@@ -597,7 +597,6 @@ button.chip-btn.on { border-style: solid; background: color-mix(in srgb, var(--c
   <section class="view" id="view-write"></section>
   <section class="view" id="view-prompts"></section>
   <section class="view" id="view-projects"></section>
-  <section class="view" id="view-analytics"></section>
   <section class="view" id="view-memory"></section>
 </main>
 <script src="scorer.js"></script>

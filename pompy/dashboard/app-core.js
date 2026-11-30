@@ -212,6 +212,12 @@
     renderReadouts();
     setupTheme();
     window.addEventListener("hashchange", route);
+    // A link to the address you're already on fires no hashchange (you may have switched tabs
+    // since), so route it again.
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest('a[href^="#"]');
+      if (a && a.getAttribute("href") === location.hash) setTimeout(route, 0);
+    });
     route();
   };
 
@@ -223,12 +229,11 @@
     write: [["plan"], ["ask"]],
     prompts: [["prompts"]],
     projects: [["projects"]],
-    analytics: [["analytics"]],
     memory: [["memory"]],
   };
   // Insights now live inside My profile, as its second tab.
-  const ALIAS = { overview: "home", ask: "write", plan: "write", insights: "profile", habits: "profile", learned: "profile", compare: "profile" };
-  const TO_INSIGHTS = new Set(["insights", "habits", "learned", "compare"]);
+  const ALIAS = { overview: "home", ask: "write", plan: "write", analytics: "profile", insights: "profile", habits: "profile", learned: "profile", compare: "profile" };
+  const TO_INSIGHTS = new Set(["insights", "analytics", "habits", "learned", "compare"]);
   const built = {};
   let current = null;
   function route() {
@@ -237,8 +242,11 @@
     if (want && !TABS[want] && !ALIAS[want] && current) return;
     const name = TABS[want] ? want : ALIAS[want] || "home";
     if (TO_INSIGHTS.has(want)) {
+      // #analytics opens the "Your numbers" half of Insights; the other old links open "Prompting".
+      const half = want === "analytics" ? "numbers" : "prompting";
       P.wantInsights = true;
-      if (P.showProfileTab) setTimeout(() => { P.showProfileTab("insights"); P.wantInsights = false; }, 0);
+      P.wantHalf = half;
+      if (P.showProfileTab) setTimeout(() => { P.showProfileTab("insights"); if (P.showInsight) P.showInsight(half); P.wantInsights = false; P.wantHalf = null; }, 0);
     }
     for (const n of Object.keys(TABS)) {
       const view = document.getElementById("view-" + n);
