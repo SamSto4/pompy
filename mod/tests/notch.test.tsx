@@ -19,25 +19,15 @@ async function world($: any, on: any) {
 
 const reviewOff = ($: any) => $.command.run({ command: 'pompy-review', args: 'off' })
 
-test('the notch has a Pompy button that opens the side panel, on every surface', async ($, on) => {
-  const { opened } = await world($, on)
-  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'open' })
-    await ui.unmount()
-  }
-  expect(opened.filter(id => id === 'pompy').length).toBe(4)
-})
-
 test('with review off, sending never holds: it goes through, is scored, and logged without its words', async ($, on) => {
   const { sent } = await world($, on)
   await reviewOff($)
   await $.prompt.submit({ text: VAGUE })
   expect(sent).toEqual([VAGUE])
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Prompt Score/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /\/100/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Main issue: / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Add: / })).toBeDefined()
   await ui.unmount()
 })
 
@@ -46,7 +36,7 @@ test('short replies are not scored or logged', async ($, on) => {
   await $.prompt.submit({ text: 'yes' })
   expect(sent).toEqual(['yes'])
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Prompt Score/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -70,6 +60,6 @@ test('!! skips only the hold: the prompt is still scored', async ($, on) => {
   await $.prompt.submit({ text: `!! ${VAGUE}` })
   expect(sent).toEqual([VAGUE])
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Prompt Score/ })).toBeDefined()
   await ui.unmount()
 })

@@ -1,49 +1,53 @@
 # Pompy mod
 
-Pompy in Claude Code, in one mod: a notch above the prompt box and a panel beside the chat.
+Pompy in Claude Code is one small band above the prompt box. It shows three things about the
+prompt you are writing, and nothing else:
 
-- **Notch.** Shows only what you need about the prompt you are writing: **Prompt readiness**
-  (out of 100, graded A to D, with the kind of task), the **main issue**, and what is **missing**.
-  In the terminal it updates as you type; the desktop app doesn't share the draft, so there it
-  shows the moment you send.
-- **The rubric** (`hooks/rubric.ts`, v3, after the PromptLens spec). Seven checks, each graded 0
-  to 4: **Target** (which file or function), **Symptom / Goal** (what fails, or what should
-  exist), **Done** (when it is finished), **Constraints** (what must not change),
-  **Verification** (which test or command proves it), **Context** (what you tried) and
-  **Clarity** (one task, no vague words). Their weights depend on the kind of task (bug fix,
-  feature, refactor, tests, docs, question, ops); a question isn't marked down for lacking
-  "done when". A file path that exists in the repo counts as verified. Runs locally in about
-  0.1 ms, no model.
-- **The hold at Enter** (on by default; `/pompy-review off` turns it off). A small decision model
-  (`hooks/gate.ts`) decides whether the prompt needs work first. It holds a **new task**, a
-  **change of direction** and a **vague multi-step ask**, and shows "Before sending this": what to
-  add, a skill that fits (only ones you have installed, like `/grill-me` to plan first or
-  `/caveman` when your 5-hour usage is high), and `/compact` or `/clear` when the context window is
-  filling up. Replies to Claude ("yes", or an answer to its question), routine commands
-  ("commit", "push a PR") and small asks ("open the README") always go straight through. Press
-  Enter again to send it as it is, or start a prompt with `!!` to skip. A held prompt shows the
-  full readout: readiness, main issue, missing, up to three questions to answer, an **improved
-  prompt** (your words plus labelled ⟨blanks⟩ only you can fill; it never invents files or
-  errors; **Use improved** puts it in the box) and a **success check** (the repo's test command,
-  from `package.json`, `pyproject.toml` or `Makefile`, plus your own "done when"). A prompt that
-  already scores 70 or more is never held, and questions are never held.
-- **The decision model** is a tiny logistic model: a weighted sum of a few signals (is this the
-  first prompt of the chat, did Claude just ask a question, how many steps, how many checks are
-  missing...). Its weights are hand-set for now; put trained ones in `out/gate.json` and the mod
-  uses those instead. It runs on your Mac in well under a millisecond and never calls a model.
-- **Panel.** Click "◆ Pompy" in the notch, or type `/pompy`. "My profile" shows your latest
-  score, your average, today's average, what your score is made of, your tone, projects and usage.
-  It updates after every prompt you send.
+1. **Prompt Score**: out of 100, graded A to D, with the kind of task (bug fix, feature...).
+2. **Add**: the specific things to put in the prompt to get a better result ("the file or
+   function where it breaks", "the exact error, or what you see vs. what you expect").
+3. **End goal**: what to think about before sending ("What should happen instead, once it is
+   fixed?", "How will you see that it is fixed?", "Will `npm test` prove it?").
 
-- **The Pompy app.** `/pompy-web` opens the full app (`pompy serve`) in your browser, starting it
-  in the background if it isn't running. While it runs it reads new chats every 90 s and keeps
-  `out/dashboard/data.json` fresh, so the notch and panel see them too.
-- **Feedback.** `/pompy-feedback <note>` saves a note on your Mac, next to the app's Feedback
-  button's notes. `pompy feedback` prints them all.
+The **◆ Pompy** button (and `/pompy`) opens the Pompy platform, the local web app, starting it
+if it isn't running. There is no side panel.
 
-Each score is saved on your Mac (time, readiness, task type, the old 7-check score, folder name,
-and the hold model's verdict). Never the prompt's words. The panel and the web app still show the
-old 7-check score out of 10 until they move to the new rubric.
+In the terminal the band updates as you type. The desktop app doesn't share the draft, so there
+it shows the moment you send.
+
+## The rubric
+
+`hooks/rubric.ts` (v3, after the PromptLens spec). Seven checks, each graded 0 to 4: **Target**
+(which file or function), **Symptom / Goal** (what fails, or what should exist), **Done** (when
+it is finished), **Constraints** (what must not change), **Verification** (which test or command
+proves it), **Context** (what you tried) and **Clarity** (one task, no vague words). Their weights
+depend on the kind of task; a question isn't marked down for lacking "done when". A file path
+that exists in the repo counts as verified, and the repo's test command (from `package.json`,
+`pyproject.toml` or `Makefile`) is used in the end goal. Runs locally in about 0.1 ms, no model.
+
+"Add" lists the weakest input checks (Target, Symptom/Goal, Constraints, Context, Clarity);
+"End goal" asks about Done and Verification, led by a question that fits the kind of task.
+
+## The hold at Enter
+
+On by default; `/pompy-review off` turns it off. A small decision model (`hooks/gate.ts`, a tiny
+logistic model, weights overridable in `out/gate.json`) holds a **new task**, a **change of
+direction** and a **vague multi-step ask**. A held prompt shows the same three things, listed,
+with **Use improved** (puts your prompt plus fill-in ⟨blanks⟩ in the box), **Send as is** and
+**Dismiss**. Press Enter again to send it as it is, or start a prompt with `!!` to skip.
+
+Never held: replies to Claude ("yes", or an answer to its question), routine commands
+("commit", "push a PR"), small asks ("open the README"), questions, and any prompt scoring 70 or
+more.
+
+## Other commands
+
+- `/pompy-web`: same as `/pompy`.
+- `/pompy-feedback <note>`: saves a note on your Mac; `pompy feedback` prints them all.
+- `/pompy-direction <goal>`: tells Pompy where this project is heading.
+
+Each score is saved on your Mac (time, Prompt Score, task type, the old 7-check score, folder
+name, and the hold model's verdict). Never the prompt's words.
 
 ## Install and test
 
@@ -51,4 +55,5 @@ The Pompy folder is `$POMPY_HOME`, or `~/Pompy Pattern Recognizer` when that isn
 
 - Install: `rsync -a --delete mod/ ~/.claude/skills/pompy/` (or wherever your mod is installed), then restart Claude Code.
 - Test: `claude plugin test mod` (and `claude plugin validate mod`).
+
 Reads Pompy's local `out/dashboard/data.json`. Talks only to the Pompy app on this Mac (127.0.0.1).

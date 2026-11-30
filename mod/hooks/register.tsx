@@ -1,11 +1,9 @@
 import type { Register } from 'claude-code'
 
 import { notch } from './notch'
-import { pane } from './pane'
 
-// Pompy in Claude Code: the notch above the prompt box and the panel beside the chat, in one
-// mod, so clicking the notch can open the panel.
+// Pompy in Claude Code: one small band above the prompt box. Everything else lives in the
+// Pompy platform (the local web app), which the band's "◆ Pompy" button opens.
 export const register: Register = on => {
   notch(on)
-  pane(on)
 }

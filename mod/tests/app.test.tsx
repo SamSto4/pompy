@@ -58,6 +58,18 @@ test('/pompy-web starts the app first when it is not running', async ($, on) => 
   expect(opened(runs)).toEqual([URL])
 })
 
+test('the notch\'s Pompy button opens the Pompy platform, and /pompy does too', async ($, on) => {
+  const { runs } = await world($, on, { running: true })
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'open' })
+    await ui.unmount()
+  }
+  const r = await $.command.run({ command: 'pompy', args: '' })
+  expect(r.text).toContain(URL)
+  expect(opened(runs)).toEqual([URL, URL, URL])
+})
+
 test('/pompy-web says how to start it by hand when it cannot start', async ($, on) => {
   const { runs, clock } = await world($, on)
   const pending = $.command.run({ command: 'pompy-web', args: '' })
