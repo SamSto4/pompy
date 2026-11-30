@@ -36,6 +36,7 @@ from pathlib import Path
 from pompy import config, publish
 
 DEFAULT_PORT = 8765
+KEEP_FRESH_S = 90  # how often a running app reads new chats from ~/.claude
 SHIM = Path(__file__).parent / "serve_shim.js"
 MAX_BODY = 8 * 1024 * 1024  # an uploaded profile picture is the biggest thing the page saves
 _KEY_RE = re.compile(r"^[A-Za-z0-9~._-]{1,160}$")
@@ -48,6 +49,27 @@ def store_path() -> Path:
 
 def feedback_path() -> Path:
     return config.data_dir() / "feedback.jsonl"
+
+
+def draft_path() -> Path:
+    return config.data_dir() / "draft.json"
+
+
+def info_path() -> Path:
+    """Where a running `pompy serve` says where it is, so the Claude Code mod can find it."""
+    return config.out_dir() / "serve.json"
+
+
+def snapshot_path() -> Path:
+    """The data file the Claude Code mod reads; kept fresh while `pompy serve` runs."""
+    return config.out_dir() / "dashboard" / "data.json"
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)  # a reader never sees half a file
 
 
 # ── The local store: one JSON file, written atomically ──────────────────────
@@ -77,10 +99,7 @@ class LocalStore:
                 data.pop(key, None)
             else:
                 data[key] = value
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
-            os.replace(tmp, self.path)  # a crash mid-write never leaves half a file
+            _write_atomic(self.path, json.dumps(data, ensure_ascii=False, indent=1).encode())
 
     def all(self) -> dict:
         with self._lock:
@@ -97,6 +116,26 @@ def add_feedback(text: str, where: str = "") -> dict:
     return entry
 
 
+# ── A prompt handed over from the Claude Code mod ───────────────────────────
+# Working memory passed between two places: the mod saves the prompt you just wrote, the page
+# picks it up once (and the file is gone), so it opens ready to improve.
+
+
+def save_draft(text: str) -> None:
+    body = {"text": text, "at": datetime.now(UTC).isoformat(timespec="seconds")}
+    _write_atomic(draft_path(), json.dumps(body, ensure_ascii=False).encode())
+
+
+def take_draft() -> str | None:
+    path = draft_path()
+    try:
+        text = json.loads(path.read_text()).get("text")
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    path.unlink(missing_ok=True)
+    return text or None
+
+
 def read_feedback() -> list[dict]:
     try:
         lines = feedback_path().read_text().splitlines()
@@ -111,8 +150,9 @@ def read_feedback() -> list[dict]:
 class Bundle:
     """Builds data.json from the store on demand; reuses it until the database changes."""
 
-    def __init__(self, tz=None):
+    def __init__(self, tz=None, snapshot: Path | None = None):
         self.tz = tz
+        self.snapshot = snapshot  # also write each build here, for the Claude Code mod
         self._lock = threading.Lock()
         self._key = None
         self._body = b""
@@ -140,6 +180,8 @@ class Bundle:
                     conn.close()
                 self._body = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode()
                 self._key = key
+                if self.snapshot:
+                    _write_atomic(self.snapshot, self._body)
             return self._body
 
 
@@ -246,6 +288,10 @@ class Handler(BaseHTTPRequestHandler):
             if not _KEY_RE.match(key):
                 return self._json(HTTPStatus.BAD_REQUEST, {"error": "key"})
             return self._json(HTTPStatus.OK, {"value": self.store.get(key)})
+        if path == "/api/ping":
+            return self._json(HTTPStatus.OK, {"app": "pompy"})
+        if path == "/api/draft":  # read once: the handed-over prompt is gone after this
+            return self._json(HTTPStatus.OK, {"text": take_draft()})
         if path == "/data.json":
             try:
                 return self._send(HTTPStatus.OK, self.bundle.body())
@@ -318,17 +364,19 @@ def in_use(port: int) -> bool:
     return False
 
 
-def make_server(port: int = DEFAULT_PORT, tz=None, quiet: bool = True) -> ThreadingHTTPServer:
+def make_server(
+    port: int = DEFAULT_PORT, tz=None, quiet: bool = True, snapshot: Path | None = None
+) -> ThreadingHTTPServer:
     """A server bound to this Mac only. Port 0 picks a free one (the tests use that)."""
     handler = type(
         "PompyHandler",
         (Handler,),
-        {"store": LocalStore(store_path()), "bundle": Bundle(tz), "quiet": quiet},
+        {"store": LocalStore(store_path()), "bundle": Bundle(tz, snapshot), "quiet": quiet},
     )
     return _Server(("127.0.0.1", port), handler)
 
 
-def open_server(port: int | None, tz=None) -> ThreadingHTTPServer:
+def open_server(port: int | None, tz=None, snapshot: Path | None = None) -> ThreadingHTTPServer:
     """The port asked for, or (none asked) the first free one from 8765 up.
 
     Other local apps like 8765 too, so a busy port is skipped rather than shared."""
@@ -337,23 +385,27 @@ def open_server(port: int | None, tz=None) -> ThreadingHTTPServer:
             raise SystemExit(
                 f"Port {port} is taken by another app. Try `pompy serve` without --port."
             )
-        return make_server(port, tz)
+        return make_server(port, tz, snapshot=snapshot)
     for p in range(DEFAULT_PORT, DEFAULT_PORT + 20):
         if in_use(p):
             continue
         try:
-            return make_server(p, tz)
+            return make_server(p, tz, snapshot=snapshot)
         except OSError:
             continue
-    return make_server(0, tz)
+    return make_server(0, tz, snapshot=snapshot)
 
 
 def run(port: int | None = None, tz=None, open_browser: bool = True, update: bool = True):
     if update:
         r = refresh()
         print(f"Read ~/.claude: {r['new_prompts']} new prompts.")
-    server = open_server(port, tz)
+    server = open_server(port, tz, snapshot=snapshot_path())
     url = f"http://127.0.0.1:{server.server_address[1]}/"
+    info = {"url": url, "port": server.server_address[1], "pid": os.getpid()}
+    _write_atomic(info_path(), json.dumps(info).encode())
+    stop = threading.Event()
+    threading.Thread(target=keep_fresh, args=(server, stop), daemon=True).start()
     if port is None and server.server_address[1] != DEFAULT_PORT:
         print(f"Port {DEFAULT_PORT} is taken by another app, so Pompy uses this one instead.")
     print(f"Pompy is running at {url}  (only this Mac can reach it; Ctrl+C to stop)")
@@ -365,4 +417,26 @@ def run(port: int | None = None, tz=None, open_browser: bool = True, update: boo
     except KeyboardInterrupt:
         print("\nPompy stopped.")
     finally:
+        stop.set()
         server.server_close()
+        try:  # only our own note: another `pompy serve` may have started since
+            if json.loads(info_path().read_text()).get("pid") == os.getpid():
+                info_path().unlink()
+        except (FileNotFoundError, json.JSONDecodeError):
+            pass
+
+
+def keep_fresh(server, stop: threading.Event, every: float = KEEP_FRESH_S) -> None:
+    """While the app runs, read new chats and rebuild the data, so the mod sees them too."""
+    bundle = server.RequestHandlerClass.bundle
+    while True:
+        try:
+            bundle.body()  # writes the mod's snapshot when the store changed
+        except Exception:
+            pass  # no store yet, or it is busy: try again next round
+        if stop.wait(every):
+            return
+        try:
+            refresh()
+        except Exception:
+            pass

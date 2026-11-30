@@ -140,3 +140,45 @@ def test_a_busy_port_is_skipped_not_shared(server, monkeypatch):
         other.server_close()
     with pytest.raises(SystemExit):
         serve.open_server(busy)
+
+
+def test_a_handed_over_draft_is_read_once(server):
+    srv, tmp = server
+    assert json.loads(call(srv, "GET", "/api/draft")[1])["text"] is None
+    serve.save_draft("fix the nav bar")
+    assert json.loads(call(srv, "GET", "/api/draft")[1])["text"] == "fix the nav bar"
+    assert not (tmp / "data" / "draft.json").exists()  # gone once picked up
+    assert json.loads(call(srv, "GET", "/api/draft")[1])["text"] is None
+
+
+def test_ping_says_it_is_pompy(server):
+    srv, _ = server
+    assert json.loads(call(srv, "GET", "/api/ping")[1]) == {"app": "pompy"}
+
+
+def test_builds_keep_the_mods_snapshot_fresh(tmp_path, monkeypatch):
+    source = tmp_path / "projects"
+    shutil.copytree(FIXTURES / "projects", source)
+    monkeypatch.setenv("POMPY_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("POMPY_OUT", str(tmp_path / "out"))
+    ingest(source, tmp_path / "data")
+    snap = serve.snapshot_path()
+    bundle = serve.Bundle(ZoneInfo("UTC"), snap)
+    body = bundle.body()
+    assert snap.read_bytes() == body and json.loads(body)["meta"]["prompts"] == 10
+
+
+def test_feedback_and_draft_commands(tmp_path, monkeypatch, capsys):
+    import io
+    import sys
+
+    from pompy import cli
+
+    monkeypatch.setenv("POMPY_DATA", str(tmp_path / "data"))
+    monkeypatch.setattr(sys, "argv", ["pompy", "feedback", "--add", "too", "noisy", "--where", "x"])
+    cli.main()
+    assert [(n["text"], n["where"]) for n in serve.read_feedback()] == [("too noisy", "x")]
+    monkeypatch.setattr(sys, "argv", ["pompy", "draft"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("tidy the README\n"))
+    cli.main()
+    assert serve.take_draft() == "tidy the README"
