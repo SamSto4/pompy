@@ -193,11 +193,12 @@ def test_questions_you_asked_for_are_not_friction(conn):
 def test_compute_scores_and_persists(conn):
     s = score.compute(conn, WorkingSet(tz=ZoneInfo("UTC")))
     assert s["typed_prompts"] == 7
-    assert s["roles"] == {"task": 6, "correction": 1}
-    assert s["score"]["distribution"][:6] == [1, 2, 1, 1, 0, 1]  # scores 5,1,1,3,2,0
-    assert s["score"]["mean"] == 2.0
+    # b-u3 answers the question Claude asked about b-u1 ("fix the bug"), so it is not scored.
+    assert s["roles"] == {"task": 5, "correction": 1, "answer": 1}
+    assert s["score"]["distribution"][:6] == [1, 2, 1, 0, 0, 1]  # scores 5,1,1,2,0
+    assert s["score"]["mean"] == 1.8
     # a-u1 (correction, interrupt, rejected); b-u1 and b-u8 (Claude had to ask)
-    assert s["friction"]["overall"]["friction"] == 3 and s["friction"]["overall"]["n"] == 6
+    assert s["friction"]["overall"]["friction"] == 3 and s["friction"]["overall"]["n"] == 5
     assert s["examples"][0]["uuid"] == "b-u8"  # lowest score first: "hello there, quick question…"
     rows = conn.execute("SELECT COUNT(*), SUM(friction) FROM prompt_scores").fetchone()
     assert tuple(rows) == (7, 3)
@@ -213,3 +214,22 @@ def test_check_output():
     text = score.render_check("fix the bug", score.score_text("fix the bug"))
     assert "1/7" in text and "Consider adding" in text
     assert "isn't scored" in score.render_check("yes", score.score_text("yes"))
+
+
+def test_quick_nudges_are_not_scored_but_short_tasks_are():
+    assert score.score_text("push")["role"] == "routine"
+    assert (
+        score.score_text("do it")["role"] == "quick" and score.score_text("do it")["score"] is None
+    )
+    assert score.score_text("fix the bug")["role"] == "task"  # short, but it names something
+    assert (
+        score.score_text("fix this", has_paste=True)["role"] == "task"
+    )  # the paste is the content
+
+
+def test_an_answer_long_after_the_question_is_a_new_prompt(conn):
+    s = score.compute(conn, WorkingSet(tz=ZoneInfo("UTC")))
+    roles = dict(conn.execute("SELECT uuid, role FROM prompt_scores"))
+    assert roles["b-u3"] == "answer"  # one minute after Claude asked
+    assert roles["b-u8"] == "task"  # 90 minutes on: a new prompt, even though it follows b-u3
+    assert s["roles"]["answer"] == 1

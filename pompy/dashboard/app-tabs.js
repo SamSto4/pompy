@@ -44,7 +44,7 @@
   }
   function scoreBadge(text) {
     const r = P.S.scoreText(text, false, false);
-    return r.score == null ? h("span", { class: "pill none", text: r.role }) : P.scorePill({ s: r.score });
+    return r.score == null ? h("span", { class: "pill none", text: P.roleName(r.role).replace(/^an? /, "") }) : P.scorePill({ s: r.score });
   }
   async function copyText(text, btn) {
     try {
@@ -335,7 +335,7 @@
       better.btn.disabled = !text;
       if (!text) { read.append(h("p", { class: "muted", text: "Pompy scores it as you type and tells you the one thing to add next." })); return; }
       const r = P.S.scoreText(text, false, false);
-      if (r.role !== "task") { read.append(h("p", { class: "muted", text: `Reads as a ${r.role}. Nothing to add, send it.` })); return; }
+      if (r.role !== "task") { read.append(h("p", { class: "muted", text: `Reads as ${P.roleName(r.role)}, so it isn't scored. Send it.` })); return; }
       const s = r.score;
       const cls = s >= 4 ? "good" : s >= 2 ? "ok" : "low";
       // Order the missing parts by how often leaving them out made YOUR replies miss, then by rarity.

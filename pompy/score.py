@@ -24,7 +24,10 @@ from datetime import datetime
 
 from pompy import keywords as kw
 
-RUBRIC_VERSION = 1
+RUBRIC_VERSION = 2  # v2: quick commands (3 words or fewer) and answers to Claude are not scored
+
+QUICK_WORDS = 3
+ANSWER_WINDOW_S = 30 * 60
 
 # ── The rubric ───────────────────────────────────────────────────────────────
 
@@ -186,8 +189,11 @@ def detect(own_text: str, has_paste: bool = False, has_image: bool = False) -> d
     }
 
 
-def role(own_text: str) -> str:
-    """task · reply · correction · routine · other. Only 'task' prompts get a score."""
+def role(own_text: str, has_attachment: bool = False) -> str:
+    """task · reply · correction · routine · quick · other. Only 'task' prompts get a score.
+
+    ('answer' is a sixth unscored role, given in `_compute`: it needs the chat, not the text.)
+    """
     style = kw.opening_style(own_text)
     if style == "reply":
         return "reply"
@@ -198,13 +204,19 @@ def role(own_text: str) -> str:
     toks = kw.words(own_text)
     if len(toks) <= 6 and kw.opening_verb(own_text) in ROUTINE_VERBS:
         return "routine"  # "commit and push", "continue", "start step 2"
-    return "task"
+    if (
+        len(own_text.split()) <= QUICK_WORDS
+        and not has_attachment
+        and not kw.content_terms(own_text)
+    ):
+        return "quick"  # "push", "do it": a nudge with nothing to act on, not a full prompt
+    return "task"  # "fix the bug" stays a task: short, but it names something, and can miss
 
 
 def score_text(own_text: str, has_paste: bool = False, has_image: bool = False) -> dict:
     """Score one prompt (also used by `pompy check` and, later, Pre-flight)."""
     features = detect(own_text, has_paste, has_image)
-    r = role(own_text)
+    r = role(own_text, has_paste or has_image)
     return {
         "role": r,
         "score": sum(features.values()) if r == "task" else None,
@@ -430,6 +442,25 @@ def _compute(conn: sqlite3.Connection, rows: list, tz, save: bool) -> dict:
     for r in rows:
         s = score_text(r["own_text"], bool(r["has_paste"]), bool(r["has_image"]))
         items.append({**s, "uuid": r["uuid"], "row": r, "friction": fr.get(r["uuid"], none)})
+    # An answer to a question Claude asked is part of a conversation, not a prompt of its own.
+    # The miss is already counted where it belongs: as 'clarify' friction on the prompt before.
+    # Only the next prompt in the chat counts, and only within ANSWER_WINDOW: after a long gap
+    # you have usually moved on to something new.
+    prev_in_chat: dict[str, tuple[str, str]] = {}
+    answers: set[str] = set()
+    for sid, uuid, ts in conn.execute(
+        "SELECT session_id, uuid, ts FROM main.prompts WHERE kind = 'typed' AND ts IS NOT NULL "
+        "ORDER BY ts"
+    ).fetchall():
+        before = prev_in_chat.get(sid)
+        if before and fr.get(before[0], none)["clarify"]:
+            gap = parse_ts(ts, tz) - parse_ts(before[1], tz)
+            if gap.total_seconds() <= ANSWER_WINDOW_S:
+                answers.add(uuid)
+        prev_in_chat[sid] = (uuid, ts)
+    for i in items:
+        if i["role"] == "task" and i["uuid"] in answers:
+            i["role"], i["score"] = "answer", None
     if save:
         _save(conn, items)
 
@@ -573,7 +604,8 @@ def render(s: dict) -> str:
     add(
         f"{s['typed_prompts']} typed prompts → {s['scored_prompts']} tasks scored · "
         f"{roles.get('reply', 0)} replies · {roles.get('correction', 0)} corrections · "
-        f"{roles.get('routine', 0)} routine · "
+        f"{roles.get('routine', 0)} routine · {roles.get('quick', 0)} quick · "
+        f"{roles.get('answer', 0)} answers to Claude · "
         f"{roles.get('other', 0)} other (not scored)"
     )
     add("")

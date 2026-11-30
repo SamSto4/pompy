@@ -102,17 +102,18 @@
           ),
       };
     }
-    function role(text) {
+    function role(text, hasAttachment) {
       const style = openingStyle(text);
       if (style === "reply") return "reply";
       if (split(text).length <= 12 && isCorrection(text)) return "correction";
       if (style === "other") return "other";
       if (words(text).length <= 6 && ROUTINE.has(openingVerb(text))) return "routine";
+      if (split(text).length <= (rules.quick_words || 0) && !hasAttachment && !contentTerms(text).length) return "quick";
       return "task";
     }
     function scoreText(text, hasPaste, hasImage) {
       const features = detect(text, hasPaste, hasImage);
-      const r = role(text);
+      const r = role(text, !!hasPaste || !!hasImage);
       const names = rules.features.map((f) => f.name);
       return {
         role: r,

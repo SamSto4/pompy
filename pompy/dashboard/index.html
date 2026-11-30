@@ -502,6 +502,11 @@ button.avatar:active { transform: scale(0.97); }
 ol.howto { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 6px 20px; color: var(--muted); }
 ol.howto b { color: var(--ink); }
 td.chat-subject { max-width: 280px; overflow-wrap: anywhere; font-weight: 500; }
+.pstats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pstat-link { text-decoration: none; color: inherit; gap: 2px; }
+.pstat-link .chip { margin-top: 4px; font-size: 11px; line-height: 16px; padding: 1px 8px; }
+@media (max-width: 760px) { .pstats { grid-template-columns: repeat(2, 1fr); } .pstat:nth-child(odd) { border-left: 0; } .pstat:nth-child(5) { grid-column: 1 / -1; border-top: 1px solid var(--line); } }
+@media (hover: hover) and (pointer: fine) { .pstat-link:hover b { color: var(--primary); } }
 /* ── Motion ─────────────────────────────────────────────────────────── */
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes grow-x { from { transform: scaleX(0.02); } }

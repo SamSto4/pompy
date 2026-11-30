@@ -66,6 +66,8 @@
   P.tenText = (s) => (s == null ? "–" : P.ten(s).toFixed(1).replace(/\.0$/, ""));
   P.band = (s) => (s == null ? "none" : s >= 4 ? "good" : s >= 2 ? "ok" : "low");
   P.bandWord = (s) => ({ good: "Clear", ok: "Okay", low: "Vague", none: "Not scored" })[P.band(s)];
+  // How an unscored prompt is described: "a quick command", not "a quick".
+  P.roleName = (r) => ({ reply: "a reply", routine: "a routine command", quick: "a quick command", answer: "an answer to Claude", correction: "a correction", other: "a note" })[r] || `a ${r}`;
   P.scorePill = (row) => {
     if (row.s == null) return h("span", { class: "pill none", title: "Not scored: only task prompts get a score", text: "·" });
     const b = P.band(row.s);

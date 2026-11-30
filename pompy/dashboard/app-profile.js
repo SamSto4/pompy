@@ -237,6 +237,32 @@
     return h("div", { class: "avatar-wrap" }, btn, file, remove);
   }
 
+  // Plans you've made on Plan & write: the count, and how many days in a row you planned.
+  P.loadPlans = async () => {
+    try { const ref = await P.userDoc("plans"); if (ref) { const snap = await ref.get(); return snap && snap.exists ? snap.data().items || [] : []; } } catch (e) {}
+    try { return JSON.parse(localStorage.getItem("pompy-plans") || "[]"); } catch (e) { return []; }
+  };
+  P.planStreak = (plans) => {
+    const days = new Set(plans.map((x) => new Date(x.at).toLocaleDateString("en-CA")));
+    const d = new Date(); let n = 0;
+    if (!days.has(d.toLocaleDateString("en-CA"))) d.setDate(d.getDate() - 1); // today not planned yet: yesterday keeps it alive
+    while (days.has(d.toLocaleDateString("en-CA"))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  };
+  const PLAN_BADGES = [[1, "First plan"], [5, "Planner"], [15, "Strategist"], [40, "Architect"]];
+  function plansStat() {
+    const v = h("b", { text: "0" }), label = h("span", { text: "plans made" });
+    const box = h("a", { class: "pstat pstat-link", href: "#write", title: "Plan your next prompt" }, v, label);
+    P.loadPlans().then((plans) => {
+      P.countUp(v, plans.length);
+      const streak = P.planStreak(plans);
+      const badge = [...PLAN_BADGES].reverse().find(([n]) => plans.length >= n);
+      label.textContent = streak >= 2 ? `plans · ${streak}-day streak` : "plans made";
+      if (badge) box.append(h("span", { class: "chip lime pop", text: badge[1] }));
+    });
+    return box;
+  }
+
   function profileHeader(rows, all10, recent10, recentN) {
     const sg = promptSign();
     const st = P.D.stats;
@@ -255,7 +281,8 @@
         stat(rows.length, "scored prompts"),
         stat(st.sessions.with_prompts || st.totals.sessions, "chats"),
         stat(st.totals.projects, "projects"),
-        (() => { const k = clearStreak(rows); return k.now ? stat(k.now, "day clear streak") : stat(k.best, "best clear streak (days)"); })()),
+        (() => { const k = clearStreak(rows); return k.now ? stat(k.now, "day clear streak") : stat(k.best, "best clear streak (days)"); })(),
+        plansStat()),
       h("div", { class: "traits" },
         h("div", {}, h("span", { class: "eyebrow", text: "Your gift" }), h("b", { text: sg.sun.gift })),
         h("div", {}, h("span", { class: "eyebrow", text: "Watch out for" }), h("b", { text: sg.sun.watch }))),
@@ -273,10 +300,11 @@
 
   // Your feed: your latest prompts, newest first, each with its score and what it was missing.
   function feedPanel(all) {
-    // Real prompts only: not your answers to Claude's questions, not quick commands like "push".
-    const QUICK = 3; // words
-    const rows = all.filter((r) => !r.an && r.w > QUICK);
-    const nAns = all.filter((r) => r.an).length, nQuick = all.filter((r) => !r.an && r.w <= QUICK).length;
+    // Real prompts only. Answers to Claude's questions and quick commands are not scored at all
+    // (rubric v2), so they never reach this list; the note below says how many there were.
+    const rows = all;
+    const typed = P.D.prompts.filter((r) => r.k === "typed");
+    const nAns = typed.filter((r) => r.r === "answer").length, nQuick = typed.filter((r) => r.r === "quick").length;
     let limit = 4;
     const list = h("div", { class: "feed" });
     const more = h("button", { class: "btn", type: "button", text: "Show more" });
@@ -300,7 +328,7 @@
     return h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", { text: "Your feed" }), h("span", { class: "small muted", text: "your latest prompts, newest first" })),
       list, h("div", {}, more),
-      nAns + nQuick ? h("p", { class: "small muted", text: `Left out: ${nAns} answers to Claude's questions and ${nQuick} quick commands of ${QUICK} words or fewer. When Claude has to ask, that counts against the prompt it asked about, not your answer.` }) : null);
+      nAns + nQuick ? h("p", { class: "small muted", text: `Not scored: ${nAns} answers to Claude's questions and ${nQuick} quick commands like "do it". When Claude has to ask, that counts against the prompt it asked about, not your answer.` }) : null);
   }
 
   // Tone as bubbles: the biggest is how you most often open a prompt. Hover one to read it.
@@ -830,7 +858,7 @@
       const mine = plans.filter((x) => x.s != null);
       const planned = mine.length ? tenOf(mine.reduce((t, x) => t + x.s, 0) / mine.length) : null;
       pastStat.textContent = !plans.length ? "Plans you save or use show up here, so you can come back to them."
-        : `${plans.length} plan${plans.length === 1 ? "" : "s"} so far. Planned prompts average ${planned ?? "–"}/10` + (usual != null ? `, against your usual ${usual}/10.` : ".");
+        : `${plans.length} plan${plans.length === 1 ? "" : "s"} so far. Planned prompts average ${planned ?? "–"}/10` + (usual != null ? `, against your usual ${usual}/10.` : ".") + (P.planStreak(plans) >= 2 ? ` You've planned ${P.planStreak(plans)} days in a row.` : "");
       if (!plans.length) return;
       pastBox.append(h("div", { class: "plist" }, plans.map((pl, i) =>
         h("div", { class: "prow static" },
