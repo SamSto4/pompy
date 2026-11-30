@@ -494,6 +494,11 @@ td.chat-subject { max-width: 280px; overflow-wrap: anywhere; font-weight: 500; }
 .pstat-link .chip { margin-top: 4px; font-size: 11px; line-height: 16px; padding: 1px 8px; }
 @media (max-width: 760px) { .pstats { grid-template-columns: repeat(2, 1fr); } .pstat:nth-child(odd) { border-left: 0; } .pstat:nth-child(5) { grid-column: 1 / -1; border-top: 1px solid var(--line); } }
 @media (hover: hover) and (pointer: fine) { .pstat-link:hover b { color: var(--primary); } }
+button.chip-btn { cursor: pointer; font: inherit; font-size: 13px; background: var(--surface-raised); color: var(--ink); border: 1px dashed var(--c, var(--line));
+  transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-hover) ease; }
+button.chip-btn:active { transform: scale(0.96); }
+button.chip-btn.on { border-style: solid; background: color-mix(in srgb, var(--c) 16%, transparent); }
+@media (hover: hover) and (pointer: fine) { button.chip-btn:hover { background: color-mix(in srgb, var(--c) 10%, transparent); } }
 /* ── Motion ─────────────────────────────────────────────────────────── */
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes grow-x { from { transform: scaleX(0.02); } }

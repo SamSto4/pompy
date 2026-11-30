@@ -603,6 +603,57 @@
       h("div", { class: "controls" },
         h("button", { class: "btn", type: "button", text: "Use as a template", onclick: () => { P.prefill = text; location.hash = "write"; document.querySelector("dialog.gallery")?.close(); } })));
   }
+  // Your best prompt, built up: click a missing check and an example sentence for it is added,
+  // so you can watch the prompt and its score grow. The added words are templates with
+  // [placeholders] for what only you know; nothing is invented about your project.
+  const ADD = {
+    goal: "Please update [what you want changed].",
+    context: "Right now, [what happens today, and where].",
+    constraints: "Don't change [what must stay the same].",
+    done: "Done when [how you'll know it worked].",
+    format: "Reply with a short summary.",
+    example: "For example, [something to copy or match].",
+    reference: "See `[the file, page or error]`.",
+  };
+  function bestCard(best) {
+    const added = new Set();
+    const text = h("p", { class: "gallery-text" });
+    const pillBox = h("span", {});
+    const chips = h("div", { class: "chips small" });
+    const note = h("p", { class: "small muted" });
+    const full = () => [best.t, ...P.D.rules.features.filter((f) => added.has(f.name)).map((f) => ADD[f.name])].join(" ");
+    function draw(justAdded) {
+      const r = P.S.scoreText(full(), best.pa, best.im);
+      const has = new Set(P.D.rules.features.filter((f) => r.features[f.name]).map((f) => f.name));
+      text.textContent = "";
+      text.append(best.t);
+      P.D.rules.features.filter((f) => added.has(f.name)).forEach((f) =>
+        text.append(" ", h("mark", { class: f.name === justAdded ? "pop" : "", style: `--c:${CHECK_COLOR[f.name]}` }, ADD[f.name], h("sup", { text: f.label.toLowerCase() }))));
+      pillBox.textContent = "";
+      pillBox.append(r.score != null ? P.scorePill({ s: r.score }) : P.scorePill(best));
+      chips.textContent = "";
+      P.D.rules.features.forEach((f) => {
+        const mine = best.f.includes(f.name), on = added.has(f.name);
+        if (mine) { chips.append(h("span", { class: "chip lime", text: "✓ " + f.label.toLowerCase() })); return; }
+        chips.append(h("button", { class: "chip chip-btn" + (on ? " on" : ""), type: "button", "aria-pressed": String(on), title: on ? "Click to take it out" : f.tip,
+          style: `--c:${CHECK_COLOR[f.name]}`, text: (on ? "✓ " : "+ ") + f.label.toLowerCase(),
+          onclick: () => { on ? added.delete(f.name) : added.add(f.name); draw(on ? null : f.name); } }));
+      });
+      const left = P.D.rules.features.filter((f) => !has.has(f.name)).length;
+      note.textContent = added.size
+        ? (left ? `${left} to go. Swap each [bracket] for your real detail before you send.` : "That's a 10. Swap each [bracket] for your real detail before you send.")
+        : `${P.when(best)} · ${project(best.p)}. Claude got this one right first time. Click a check with a + to add it and watch the score climb.`;
+      if (!left && justAdded) celebrate(pillBox);
+    }
+    draw(null);
+    return h("div", { class: "gallery-card pop" },
+      h("div", { class: "controls spread" }, h("h3", { text: "Your best prompt so far" }), pillBox),
+      text, chips, note,
+      h("div", { class: "controls" },
+        h("button", { class: "btn", type: "button", text: "Add them all", onclick: () => { P.D.rules.features.forEach((f) => { if (!best.f.includes(f.name)) added.add(f.name); }); draw("all"); } }),
+        h("button", { class: "btn", type: "button", text: "Use as a template", onclick: () => { P.prefill = full(); location.hash = "write"; document.querySelector("dialog.gallery")?.close(); } })));
+  }
+
   function openGallery(from) {
     const close = h("button", { class: "icon-btn", type: "button", "aria-label": "Close", text: "✕" });
     const stage = h("div", {});
@@ -610,11 +661,7 @@
     // Your own best: your highest-scoring prompt that Claude got right first time, if any.
     const best = scored().filter((r) => r.v === "useful").sort((a, b) => b.s - a.s || (b.d + b.hh).localeCompare(a.d + a.hh))[0];
     const items = [...GALLERY.map((ex) => ["ex", ex.title, () => galleryCard(ex)]),
-      best ? ["you", "Your best", () => h("div", { class: "gallery-card pop" },
-        h("div", { class: "controls spread" }, h("h3", { text: "Your best prompt so far" }), P.scorePill(best)),
-        h("p", { class: "gallery-text", text: best.t }),
-        h("div", { class: "chips small" }, P.D.rules.features.map((f) => h("span", { class: best.f.includes(f.name) ? "chip lime" : "chip", text: (best.f.includes(f.name) ? "✓ " : "+ ") + f.label.toLowerCase() }))),
-        h("p", { class: "small muted", text: `${P.when(best)} · ${project(best.p)}. Claude got this one right first time. The checks without a tick are what would make it a 10.` }))] : null].filter(Boolean);
+      best ? ["you", "Your best", () => bestCard(best)] : null].filter(Boolean);
     const show = (i) => {
       [...tabs.children].forEach((b, j) => b.setAttribute("aria-selected", String(i === j)));
       stage.textContent = ""; stage.append(items[i][2]());
