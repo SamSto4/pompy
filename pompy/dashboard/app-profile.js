@@ -138,7 +138,7 @@
           h("span", { class: "w " + factorWord(pct), text: `${factorWord(pct)} · ${Math.round(pct)}%` })))),
       h("p", { class: "small muted", text: "Each check is one point of 7, scaled to 10. The rubric itself hasn't changed." })));
 
-    root.append(h("div", { class: "grid2" }, toneBubbles(), improvePanel()));
+    root.append(improvePanel());
     root.append(projectsMini());
     show(P.wantInsights ? "insights" : "overview");
     P.wantInsights = false;
@@ -329,32 +329,6 @@
       h("div", { class: "panel-head" }, h("h2", { text: "Your feed" }), h("span", { class: "small muted", text: "your latest prompts, newest first" })),
       list, h("div", {}, more),
       nAns + nQuick ? h("p", { class: "small muted", text: `Not scored: ${nAns} answers to Claude's questions and ${nQuick} quick commands like "do it". When Claude has to ask, that counts against the prompt it asked about, not your answer.` }) : null);
-  }
-
-  // Tone as bubbles: the biggest is how you most often open a prompt. Hover one to read it.
-  function toneBubbles() {
-    const os = (P.D.keywords || {}).opening_style || {};
-    const kinds = [["command", "Commands", "var(--primary)", "You tell Claude what to do."], ["request", "Requests", "var(--accent)", "You ask nicely: can you, please."], ["question", "Questions", "var(--success)", "You ask and think out loud."], ["statement", "Statements", "var(--ink-muted)", "You describe and let Claude decide."]]
-      .filter(([k]) => os[k]).sort((a, b) => os[b[0]] - os[a[0]]);
-    const total = kinds.reduce((t, [k]) => t + os[k], 0);
-    if (!total) return P.panel("Your tone", null, h("p", { class: "muted", text: "Not enough prompts yet." }));
-    // Area ∝ count. The biggest sits centre-left; the rest orbit it.
-    const maxR = 92;
-    const r = (n) => Math.max(26, maxR * Math.sqrt(n / os[kinds[0][0]]));
-    const spots = [[38, 50], [76, 28], [78, 74], [52, 88]];
-    const field = h("div", { class: "bubbles", role: "list", "aria-label": "How your prompts open" },
-      kinds.map(([k, label, color, what], i) => {
-        const rad = r(os[k]), pct = Math.round((100 * os[k]) / total);
-        const textInk = k === "request" ? "var(--on-accent)" : k === "statement" ? "var(--surface)" : "var(--on-primary)";
-        return h("div", { class: "bubble", role: "listitem", tabindex: 0, title: `${label}: ${os[k]} prompts. ${what}`,
-          style: `width:${rad * 2}px;height:${rad * 2}px;left:calc(${spots[i][0]}% - ${rad}px);top:calc(${spots[i][1]}% - ${rad}px);background:${color};color:${textInk};animation-delay:${i * -1.3}s` },
-          h("b", { text: `${pct}%` }), h("span", { text: label }), h("em", { text: what }));
-      }));
-    const top = kinds[0];
-    return P.panel("Your tone", "how your prompts open",
-      h("p", { class: "big-line" }, "Mostly ", h("b", { class: "tone-word", text: top[1].toLowerCase() }), "."),
-      field,
-      h("p", { class: "small muted", text: "Bubble size is how often you open a prompt that way. Hover or tab to one to see what it means." }));
   }
 
   // A little line that changes with how clear your last few prompts were. Picked from your last 5
