@@ -25,6 +25,31 @@ Owners: Yoshi leads token optimization, Sam leads prompting and Prompt Score; bo
   whether it was held first (`h`). Never the words.
 - Review is now **on by default** (`/pompy-review off` turns it off).
 
+## Step 26b: Rubric v3 and the new notch ✅
+- **Memory concept:** working memory. The rubric reads only the draft (plus one repo fact, the
+  test command, and whether the files it names exist). Nothing about you is needed to grade it.
+- **Why:** Sam compared our 7 checks with the PromptLens spec and chose to adopt it (30 Nov).
+  It keeps our goal, context, constraints, done and concrete-reference checks (as Symptom/Goal,
+  Context, Constraints, Done and Target), drops output format and example, and adds
+  Verification and Clarity.
+- **Built:** `mod/hooks/rubric.ts`. Seven checks graded 0 to 4, weighted by task type (bug fix,
+  feature, refactor, tests, docs, question, ops; weights from the spec), summed to a readiness
+  score out of 100 (A 85+, B 70+, C 50+, D below). The gaps are ranked by weight × (4 − level):
+  the top one is the main issue, the top three are "Missing", each with its question. The
+  rewrite is a per-type template: your words, then labelled ⟨blanks⟩; it never invents facts.
+- **The notch now shows only:** readiness, main issue, missing (while typing); the full readout
+  (plus Ask, Improved prompt, Success check) when a prompt is held; one line after sending. The
+  history lines (similar prompts, project summary, average) and "Plan this in Pompy" are gone.
+- **Hold rule added:** a prompt at 70 or more is never held, and questions are never held.
+- **Not yet moved:** the panel, the web app and the Python scorer still use the 7-check score
+  out of 10. The log keeps both (`s` old, `r` readiness, `t` task type) so they can move later.
+
+## Step 26c: Rubric v3 everywhere (next)
+- Port `rubric.ts` to Python with a parity test (as `scorer.ts` has), score the history with it,
+  and show readiness /100 in the panel and the web app.
+- Learn per user: rank "Missing" by what made *your* replies miss (the old notch did this), and
+  let a "this warning is wrong" press tune the cues.
+
 ## Step 27: Train the gate on your history (next)
 - `pompy gate --train`: label past task prompts "should have been held" when the reply missed or
   Claude had to ask, compute the same 8 signals in Python (with a parity test against `gate.ts`,

@@ -1,12 +1,14 @@
 import { atom, read, update } from 'claude-code'
 
-import type { Busy, Held, Logged, Recall, Verdict } from '../types'
+import type { Held, Logged, Verdict } from '../types'
 import { type Usage, type Weights, DEFAULT_WEIGHTS, decide, parseWeights, skillTips, usageLine } from './gate'
+import { type Lens, type RepoFacts, TYPE_LABEL, evaluate, pathsIn, testCommandFrom } from './rubric'
 import { make } from './scorer'
 
-// Pompy's notch: a band above the prompt box. It scores what you type (terminal) or what you
-// send (desktop app, which doesn't share the draft), names up to three things to add, and never
-// holds a prompt unless you turn review on. Click "Pompy" to open the side panel.
+// Pompy's notch: a band above the prompt box. It grades how ready a prompt is (rubric.ts: seven
+// weighted checks, out of 100) as you type (terminal) or as you send (desktop app, which doesn't
+// share the draft), and names the main issue and what is missing. Nothing else: no history lines.
+// Prompts that need work are held at Enter (gate.ts decides). Click "Pompy" for the side panel.
 
 // The Pompy folder on this Mac: $POMPY_HOME, else "Pompy Pattern Recognizer" in your home folder.
 // The local app (`pompy serve`) keeps its data file fresh while it runs (every 90 s) and says
@@ -42,14 +44,13 @@ async function gatePath($: any): Promise<string> {
 async function pompyBin($: any): Promise<string> {
   return `${await pompyHome($)}/.venv/bin/pompy`
 }
-// A task prompt at or under this many checks (4 of 7, 5.7/10) gets "Plan this in Pompy".
-export const PLAN_AT_OR_BELOW = 4
 export const PANE = 'pompy'
 export const TITLE = 'Pompy'
 
 // Volt colours: cobalt for the action, lime for "clear", coral for "vague".
 const BLUE = '#5b82ff'
 const LIME = '#c6f432'
+const AMBER = '#ffc24b'
 const CORAL = '#ff6369'
 
 // Review at send time is ON unless you turn it off with /pompy-review off. When on, the hold gate
@@ -57,6 +58,7 @@ const CORAL = '#ff6369'
 // direction and vague multi-step asks are; replies, routine commands and small asks never are.
 const SKIP_PREFIX = '!!' // start a prompt with !! to send it without review
 const RESEND_WINDOW_MS = 10 * 60 * 1000 // sending the same text again goes straight through
+export const READY_AT = 70 // readiness at or above this (grade B or A) is never held
 // Every scored prompt: time, score, missing checks, folder. Never the text. Each chat writes its
 // own key (scoreLog:<chat id>), so two chats sending at once never overwrite each other.
 export const LOG_PREFIX = 'scoreLog:'
@@ -65,11 +67,9 @@ const CHATS_MAX = 120 // chat logs kept; the oldest go first
 
 const verdict = atom({ plugin: 'pompy', key: 'verdict' } as const, null as Verdict | null)
 const direction = atom({ plugin: 'pompy', key: 'direction' } as const, null as string | null)
-const busy = atom({ plugin: 'pompy', key: 'busy' } as const, 'idle' as Busy)
 const lastSent = atom({ plugin: 'pompy', key: 'lastSent' } as const, null as Verdict | null)
 const held = atom({ plugin: 'pompy', key: 'held' } as const, null as Held | null)
 const reviewOn = atom({ plugin: 'pompy', key: 'reviewOn' } as const, false)
-const recall = atom({ plugin: 'pompy', key: 'recall' } as const, null as Recall | null)
 const note = atom({ plugin: 'pompy', key: 'note' } as const, null as string | null)
 export const scoreLog = atom({ plugin: 'pompy', key: 'scoreLog' } as const, [] as Logged[])
 // Bumped when the snapshot (re)loads, so the band redraws with it.
@@ -102,9 +102,8 @@ let loadedMtime = -1
 let CHECKS = 7 // how many checks the rubric has; read from the snapshot's rules
 let lastDraft = '' // the draft last scored (terminal only)
 let lastHeld = { text: '', at: 0, p: 0 } // the last prompt held, so sending it again goes through
-// The last task prompt you sent, for "Plan this in Pompy". Kept in this module only (gone at the
-// next reload), never in the store: Pompy's saved log holds scores, not words.
-let lastSentText = ''
+// Facts about this repo the rubric uses: its test command (read once at session start).
+let repo: RepoFacts = {}
 
 /** Your average: every task prompt in the snapshot, plus each one scored here since. The
  *  notch and the panel both use this, so they always agree. */
@@ -120,7 +119,8 @@ export const tenText = (s: number) => {
   const t = ten(s)
   return Number.isInteger(t) ? String(t) : t.toFixed(1)
 }
-const colorOf = (s: number) => (s >= 4 ? LIME : s >= 2 ? BLUE : CORAL)
+/** Readiness colours by grade: A lime, B blue, C amber, D coral. */
+const gradeColor = (g: string) => (g === 'A' ? LIME : g === 'B' ? BLUE : g === 'C' ? AMBER : CORAL)
 
 // Read the snapshot, again whenever `pompy publish` rewrites it (keyed on the file's time, as the
 // panel does). A missing or broken file just leaves the notch quiet.
@@ -197,20 +197,26 @@ function missingParts(p: Profile, text: string, hasImage = false): { name: strin
     .map(f => ({ name: f.name, label: f.label.replace(/-/g, ' '), tip: f.tip }))
 }
 
-function judge(p: Profile, text: string, hasImage = false): Verdict {
-  const r = p.scorer.scoreText(text, false, hasImage)
-  const adds = r.role === 'task' ? missingParts(p, text, hasImage).slice(0, 3) : []
-  return { role: r.role, score: r.score, next: adds[0] ?? null, adds, hint: adds[0] ? hintFor(p, adds[0]) : null }
+// A prompt's role without the snapshot (no Pompy data yet): commands and short replies aren't tasks.
+const REPLY = /^(?:y(?:es|ep|eah)?|no(?:pe)?|ok(?:ay)?|sure|thanks?|thank you|go(?: ahead)?|do it|continue|commit|push(?: it)?|lgtm|looks good|perfect|great|nice|cool)\b/i
+function roleOf(p: Profile | null, text: string, hasImage: boolean): { role: string; score: number | null } {
+  if (p) {
+    const r = p.scorer.scoreText(text, false, hasImage)
+    return { role: r.role, score: r.score }
+  }
+  const words = text.trim().split(/\s+/).filter(Boolean).length
+  if (text.startsWith('/')) return { role: 'routine', score: null }
+  if (words <= 3 || (words <= 8 && REPLY.test(text.trim()))) return { role: 'reply', score: null }
+  return { role: 'task', score: null }
 }
 
-// One line on why the first thing to add matters for you, from your own history.
-function hintFor(p: Profile, a: { name: string; label: string; tip: string }): string {
-  const local = (p.blame[here] ?? {})[a.name] ?? 0
-  const all = p.blameAll[a.name] ?? 0
-  const what = a.label.toLowerCase()
-  if (local >= 2) return `In this project, ${local} of Claude's misses came after prompts without ${what}. ${a.tip}`
-  if (all >= 3) return `${all} of Claude's misses came after your prompts left out ${what}. ${a.tip}`
-  return a.tip
+/** The notch's verdict on a prompt: its role and, for a task, the rubric's readout. The old
+ *  7-check score is kept alongside (when the snapshot is loaded) for the panel and its history. */
+function judge(p: Profile | null, text: string, hasImage = false, facts: RepoFacts = repo): Verdict {
+  const r = roleOf(p, text, hasImage)
+  const lens = r.role === 'task' ? evaluate(text, facts) : null
+  const adds = r.role === 'task' && p ? missingParts(p, text, hasImage).slice(0, 3) : []
+  return { role: r.role, score: r.score, next: adds[0] ?? null, adds, lens }
 }
 
 // ── The hold gate's inputs: its weights, your installed skills, this chat, your usage ──────
@@ -267,14 +273,16 @@ async function directionKey($: any): Promise<string> {
 // Every scored prompt goes in the log the side panel reads: when, the score, what it lacked,
 // the folder. Never the prompt's words.
 async function record($: any, v: Verdict, gate?: { p: number; held: boolean }): Promise<void> {
-  if (v.role !== 'task' || v.score == null) return
+  if (v.role !== 'task' || !v.lens) return
   let cwd = ''
   try {
     cwd = String((await $.session.cwd()) ?? '')
   } catch {}
   const entry: Logged = {
     at: await $.clock.now(),
-    s: v.score,
+    s: v.score ?? 0,
+    r: v.lens.score,
+    t: v.lens.type,
     missing: v.adds.map(a => a.name),
     project: cwd.split('/').filter(Boolean).pop() ?? '',
     ...(gate ? { g: gate.p, h: gate.held ? 1 : 0 } : {}),
@@ -313,65 +321,32 @@ async function prune($: any): Promise<void> {
   } catch {}
 }
 
-// On request only: a small model rewrites the prompt with what it is missing and the project's
-// own notes. Never on the hot path: Pompy scores without a model.
-async function improveText($: any, text: string): Promise<string | null> {
-  const p = profile ?? (await load($))
-  let projectNotes = ''
-  try {
-    projectNotes = String(await $.fs.read('CLAUDE.md')).slice(0, 2500)
-  } catch {}
-  const goal = await read($, direction)
-  const tips = p ? missingParts(p, text).map(f => `- ${f.label}: ${f.tip}`) : []
-  const r = await $.model.complete({
-    model: 'haiku',
-    maxTokens: 700,
-    system:
-      "You sharpen a developer's prompt to a coding agent before they send it. Keep their voice, " +
-      'intent and language; keep it short (add at most two or three sentences). Add only what ' +
-      'the parts below call for and what the project notes make obvious; where only the author ' +
-      'knows a detail, write a short [placeholder]. Never invent files, errors or requirements. ' +
-      'Reply with the rewritten prompt alone, no preamble or quotes.',
-    prompt: [
-      goal ? `Where the project is heading: ${goal}` : '',
-      projectNotes ? `Project notes (CLAUDE.md):\n${projectNotes}` : '',
-      tips.length ? `Parts this prompt is missing:\n${tips.join('\n')}` : '',
-      `The prompt:\n${text}`,
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-  })
-  return r.isAnswered && r.text.trim() ? r.text.trim() : null
-}
-
-async function improveHeld($: any): Promise<void> {
+// Send a held prompt as you wrote it. A plugin's submit skips this plugin's own prompt.submit
+// hook, so it is not held again.
+async function sendHeld($: any): Promise<void> {
   const pending = await read($, held)
   if (!pending) return
-  await update($, busy, () => 'improving' as Busy)
-  try {
-    const better = await improveText($, pending.text)
-    if (better) {
-      const p = profile ?? (await load($))
-      const score = p ? p.scorer.scoreText(better, false, false).score : null
-      await update($, held, cur => (cur ? { ...cur, improved: better, improvedScore: score } : cur))
-    } else {
-      await update($, note, () => 'Pompy could not improve that one.')
-    }
-  } finally {
-    await update($, busy, () => 'idle' as Busy)
-  }
-}
-
-// Send a held prompt (as written, or improved). A plugin's submit skips this plugin's own
-// prompt.submit hook, so it is not held again.
-async function sendHeld($: any, which: 'original' | 'improved'): Promise<void> {
-  const pending = await read($, held)
-  if (!pending) return
-  const text = which === 'improved' && pending.improved ? pending.improved : pending.text
   await update($, held, () => null)
   const p = profile ?? (await load($))
-  if (p) await record($, judge(p, text), { p: pending.p, held: true }) // the score of what was actually sent
-  await $.prompt.submit({ text })
+  await record($, judge(p, pending.text), { p: pending.p, held: true })
+  await $.prompt.submit({ text: pending.text })
+}
+
+// Put the improved prompt in the box, so you fill its ⟨blanks⟩ and send it yourself.
+async function useImproved($: any): Promise<void> {
+  const pending = await read($, held)
+  if (!pending?.lens.rewrite) return
+  try {
+    const r = await $.prompt.fill({ text: pending.lens.rewrite, mode: 'replace' })
+    if (r?.isFilled) {
+      await update($, held, () => null)
+      await update($, note, () =>
+        pending.lens.blanks ? `Improved prompt is in the box: fill the ${pending.lens.blanks} ⟨blanks⟩, then press Enter.` : 'Improved prompt is in the box.',
+      )
+      return
+    }
+  } catch {}
+  await update($, note, () => 'Could not put it in the box. Copy it from above.')
 }
 
 // Put a suggested skill in front of the held prompt, so it goes with it.
@@ -383,40 +358,37 @@ async function useSkill($: any, insert: string): Promise<void> {
   if (r?.isFilled) await update($, held, cur => (cur ? { ...cur, text, backInBox: true } : cur))
 }
 
-// Episodic recall, after a prompt is sent: what happened with past prompts like it. Runs in the
-// background and never holds anything; any failure just leaves the line out.
-async function recallFor($: any, text: string): Promise<void> {
-  await update($, recall, () => null)
+// The repo's test command, for the rubric's "Verify" line and success check. Read once per chat
+// at session start, never while you type. Paths are relative to the chat's folder.
+async function loadRepoFacts($: any): Promise<void> {
+  const readOr = async (f: string) => {
+    try {
+      return String(await $.fs.read(f))
+    } catch {
+      return null
+    }
+  }
   try {
-    const where: string[] = []
+    const packageJson = await readOr('package.json')
+    const pyproject = packageJson ? null : await readOr('pyproject.toml')
+    const makefile = packageJson || pyproject ? null : await readOr('Makefile')
+    const testCommand = testCommandFrom({ packageJson, pyproject, makefile })
+    repo = { testCommand }
+  } catch {
+    repo = {}
+  }
+}
+
+// The paths a prompt names that exist in this repo (at most 5 checks, at send only).
+async function verifiedPaths($: any, text: string): Promise<Set<string>> {
+  const out = new Set<string>()
+  for (const path of pathsIn(text).slice(0, 5)) {
     try {
-      const cwd = await $.session.cwd()
-      if (cwd) where.push('--cwd', String(cwd))
+      await $.fs.stat(path)
+      out.add(path)
     } catch {}
-    try {
-      const id = await $.session.id()
-      if (id) where.push('--session', String(id))
-    } catch {}
-    const r = await $.process.run([await pompyBin($), 'similar', '--json', '--limit', '5', ...where], {
-      stdin: text,
-      timeoutMs: 15000,
-    })
-    if (r.exitCode !== 0) return
-    const data = JSON.parse(r.stdout)
-    if (!data.count && !data.pattern && !data.advice && !data.project) return
-    const example = data.hits.find((h: any) => h.friction.length) ?? null
-    await update($, recall, () => ({
-      count: data.count,
-      wentWrong: data.went_wrong,
-      lesson: data.lesson,
-      learned: data.pattern
-        ? { statement: String(data.pattern.statement), confidence: Number(data.pattern.confidence) }
-        : null,
-      advice: data.advice ? String(data.advice.text) : null,
-      project: data.project ? String(data.project.text) : null,
-      example: example ? { prompt: String(example.prompt).slice(0, 90), outcome: example.outcome } : null,
-    }))
-  } catch {}
+  }
+  return out
 }
 
 // Score whatever the box holds now; a no-op when it has not changed (terminal only).
@@ -425,10 +397,7 @@ async function scoreDraft($: any, raw: string): Promise<void> {
   if (text === lastDraft) return
   lastDraft = text
   const p = profile // never wait on the first load while you type
-  if (!p) {
-    void load($)
-    return
-  }
+  if (!p) void load($)
   const v = text ? judge(p, text) : null
   await update($, verdict, () => v)
 }
@@ -491,12 +460,6 @@ export async function planInPompy($: any, text: string): Promise<string> {
   return openApp($, '#write')
 }
 
-async function planPressed($: any, text: string): Promise<void> {
-  await update($, note, () => 'Opening Pompy…')
-  const msg = await planInPompy($, text)
-  await update($, note, () => (msg.startsWith('Pompy is open') ? 'Opened in Pompy.' : msg))
-}
-
 export async function openPanel($: any): Promise<string> {
   const r = await $.ui.open({ id: PANE, title: TITLE, focus: true })
   return r.isPlaced ? 'Pompy opened beside the chat.' : 'Pompy will open beside the chat when there is room.'
@@ -522,6 +485,7 @@ export function notch(on: any): void {
     await update($, reviewOn, () => review !== false)
     void loadWeights($)
     void loadInstalled($)
+    void loadRepoFacts($)
     const log = await readLog($)
     await update($, scoreLog, () => log)
     try {
@@ -601,21 +565,25 @@ export function notch(on: any): void {
     const text = skip ? raw.slice(SKIP_PREFIX.length).trimStart() : raw
     const hasImage = (e.attachments ?? []).some((x: any) => x && x.type === 'image')
     const p = await load($) // cheap when the snapshot hasn't changed
-    const v = p ? judge(p, text, hasImage) : null
-    if (v) await update($, lastSent, () => v)
-    if (v && v.role === 'task') lastSentText = text
-    if (v && v.role === 'task' && !text.startsWith('/')) void recallFor($, text)
+    let facts = repo
+    try {
+      facts = { ...repo, verified: await verifiedPaths($, text) }
+    } catch {}
+    const v = judge(p, text, hasImage, facts)
+    await update($, lastSent, () => v)
     const now = await $.clock.now()
     const resent = raw === lastHeld.text && now - lastHeld.at < RESEND_WINDOW_MS
     let gate: { p: number; held: boolean } | undefined
     const pass = async () => {
-      if (v) await record($, v, gate) // only prompts that actually go out are counted
+      await record($, v, gate) // only prompts that actually go out are counted
       await update($, held, () => null)
       return next(skip ? { ...e, text } : e)
     }
 
-    if (skip || !p || !v || v.role !== 'task' || v.score == null || resent || raw.startsWith('/')) {
-      if (resent && v) gate = { p: lastHeld.p, held: true }
+    // Questions ("how does caching work here?") are never held: they ask, they don't instruct.
+    const lens = v.lens
+    if (skip || !lens || v.role !== 'task' || lens.type === 'question' || resent || raw.startsWith('/')) {
+      if (resent) gate = { p: lastHeld.p, held: true }
       return pass()
     }
     // Review is a setting shared by every chat: read it fresh, so /pompy-review off anywhere wins.
@@ -623,25 +591,25 @@ export function notch(on: any): void {
     const reviewNow = stored !== false
     await update($, reviewOn, () => reviewNow)
 
-    // The gate: this prompt, this chat, and the weights (yours once trained). Fails open.
+    // The gate: this prompt, this chat, and the weights (yours once trained). Fails open. Its
+    // "missing" signal is the readiness gap, on the 0 to 7 scale its weights were set for.
     let decision
     try {
       const chat = await chatSoFar($)
-      decision = decide({ role: v.role, score: v.score, text, turn: chat.turn, lastClaude: chat.lastClaude }, weights)
+      const score7 = Math.round((lens.score * 7) / 100)
+      decision = decide({ role: v.role, score: score7, text, turn: chat.turn, lastClaude: chat.lastClaude }, weights)
     } catch {
       return pass()
     }
     gate = { p: decision.p, held: false }
-    if (!reviewNow || !decision.hold) return pass()
+    // A prompt that is already ready (grade B or better) is never held, whatever the situation.
+    if (!reviewNow || !decision.hold || lens.score >= READY_AT) return pass()
 
     const usage = await usageNow($)
     lastHeld = { text: raw, at: now, p: decision.p }
     const pending: Held = {
       text: raw,
-      score: v.score ?? 0,
-      tips: missingParts(p, raw, hasImage).slice(0, 3),
-      improved: null,
-      improvedScore: null,
+      lens,
       backInBox: false,
       why: decision.why,
       p: decision.p,
@@ -656,12 +624,11 @@ export function notch(on: any): void {
         if (r.isFilled) await update($, held, cur => (cur ? { ...cur, backInBox: true } : cur))
       } catch {}
     })()
-    const adds = pending.tips.map(t => t.label.toLowerCase())
     return {
       drop:
-        `Pompy held this prompt (${tenText(pending.score)}/10)` +
-        (pending.why.length ? `. ${pending.why.join(', ')}` : '') +
-        (adds.length ? `. Before sending it, add: ${adds.join(', ')}.` : '.') +
+        `Pompy held this prompt. Prompt readiness: ${lens.score}/100.` +
+        (lens.main ? ` Main issue: ${lens.main}` : '') +
+        (lens.missing.length ? ` Missing: ${lens.missing.join(', ').toLowerCase()}.` : '') +
         ` Edit it, use the buttons above the box, or press Enter again to send it as it is. /pompy-review off turns this off.`,
     }
   })
@@ -671,107 +638,94 @@ export function notch(on: any): void {
     const { Box, Text, Button } = $.ui.resolve(e)
     const hold = await read($, held)
     const v = await read($, verdict)
-    const goal = await read($, direction)
-    const state = await read($, busy)
     const msg = await read($, note)
     const sentV = await read($, lastSent)
-    const rec = await read($, recall)
-    const log = await read($, scoreLog)
     await read($, loadedAt) // redraw once the snapshot loads
-    const p = profile
 
-    // The score: a 10-cell bar and the number, coloured by how clear it is.
-    const score = (s: number) => {
-      const cells = Math.round(ten(s))
-      const c = colorOf(s)
-      return (
-        <Text>
-          <Text color={c} bold>
-            {'▰'.repeat(cells)}
-          </Text>
-          <Text dimColor>{'▱'.repeat(10 - cells)} </Text>
-          <Text color={c} bold>
-            {tenText(s)}/10
-          </Text>
+    // "Prompt readiness: 68/100 C · Bug fix"
+    const readiness = (l: Lens, lead = 'Prompt readiness') => (
+      <Text>
+        <Text dimColor>{lead}: </Text>
+        <Text color={gradeColor(l.grade)} bold>
+          {l.score}/100 {l.grade}
         </Text>
-      )
-    }
-    const adds = (list: { label: string }[]) =>
-      list.length ? (
+        <Text dimColor> · {TYPE_LABEL[l.type]}</Text>
+      </Text>
+    )
+    const mainIssue = (l: Lens) =>
+      l.main ? (
         <Text>
-          <Text dimColor> Add: </Text>
-          {list.map((a, i) => (
-            <Text key={a.label}>
-              {i ? <Text dimColor> · </Text> : null}
-              <Text color={BLUE}>+{a.label.toLowerCase()}</Text>
-            </Text>
-          ))}
+          <Text bold>Main issue: </Text>
+          {l.main}
         </Text>
       ) : (
-        <Text color={LIME}> Clear and complete.</Text>
+        <Text color={LIME}>Ready to send.</Text>
       )
-    // Your running average from the log (all prompts scored here), for the notch's right end.
-    const avg = p ? average(p.snap, p.snapAt, log).mean : null
-
     const brand = <Button key="open" label="◆ Pompy" onPress={() => openPanel($)} />
 
-    // A held prompt (review on): what to add, a better version on request, and the way to send.
+    // A held prompt: the full readout, in this order, and the ways out.
     if (hold) {
+      const l = hold.lens
+      const tips = [
+        ...hold.skills.map(k => ({ key: `skill-${k.label}`, text: `Try ${k.label}`, insert: k.insert })),
+        ...(hold.usage ? [{ key: 'usage', text: `Tokens: ${hold.usage}`, insert: null }] : []),
+      ]
       return (
         <Box flexDirection="column" gap={0}>
           <Box flexDirection="row" gap={1}>
             {brand}
-            <Text dimColor>Before sending this{hold.why.length ? ` (${hold.why.join(', ').toLowerCase()})` : ''}:</Text>
-            {score(hold.score)}
+            {readiness(l)}
+            {hold.why.length ? <Text dimColor>· held: {hold.why.join(', ').toLowerCase()}</Text> : null}
           </Box>
-          {hold.tips.map(t => (
-            <Text key={t.label}>
-              {'  '}
-              <Text color={BLUE}>+</Text> Add <Text bold>{t.label.toLowerCase()}</Text>
-              <Text dimColor>: {t.tip}</Text>
-            </Text>
-          ))}
-          {hold.skills.map(k => (
-            <Box key={k.label} flexDirection="row" gap={1}>
-              <Text>
-                {'  '}
-                <Text color={LIME}>◆</Text> Try <Text bold>{k.label}</Text>
-              </Text>
-              {k.insert ? <Button key={`skill-${k.label}`} label="Add it" onPress={() => useSkill($, k.insert as string)} /> : null}
-            </Box>
-          ))}
-          {hold.usage ? (
-            <Text>
-              {'  '}
-              <Text color={CORAL}>◆</Text> <Text dimColor>Tokens: {hold.usage}</Text>
-            </Text>
-          ) : null}
-          {hold.improved ? (
+          {mainIssue(l)}
+          {l.missing.length ? (
             <Box flexDirection="column">
-              <Text>
-                {'  '}
-                <Text color={LIME} bold>
-                  Better
+              <Text bold>Missing:</Text>
+              {l.missing.map(m => (
+                <Text key={`m-${m}`}>
+                  {'  '}- {m}
                 </Text>
-                {hold.improvedScore != null ? <Text dimColor> ({tenText(hold.improvedScore)}/10)</Text> : null}
-                <Text dimColor>:</Text>
-              </Text>
-              <Text>
-                {'  '}
-                {hold.improved}
-              </Text>
+              ))}
             </Box>
           ) : null}
+          {l.ask.length ? (
+            <Box flexDirection="column">
+              <Text bold>Ask:</Text>
+              {l.ask.map((q, i) => (
+                <Text key={`q-${i}`}>
+                  {'  '}
+                  {i + 1}. {q}
+                </Text>
+              ))}
+            </Box>
+          ) : null}
+          {l.rewrite ? (
+            <Box flexDirection="column">
+              <Text bold>
+                Improved prompt:
+                {l.blanks ? <Text dimColor> ({l.blanks} ⟨blanks⟩ for you to fill)</Text> : null}
+              </Text>
+              {l.rewrite.split('\n').map((line, i) => (
+                <Text key={`r-${i}`} color={line.includes('⟨') ? BLUE : undefined}>
+                  {'  '}
+                  {line}
+                </Text>
+              ))}
+            </Box>
+          ) : null}
+          <Text>
+            <Text bold>Success check: </Text>
+            {l.success}
+          </Text>
+          {tips.map(t => (
+            <Box key={t.key} flexDirection="row" gap={1}>
+              <Text dimColor>{t.text}</Text>
+              {t.insert ? <Button key={t.key} label="Add it" onPress={() => useSkill($, t.insert as string)} /> : null}
+            </Box>
+          ))}
           <Box flexDirection="row" gap={1}>
-            <Text> </Text>
-            {state === 'improving' ? (
-              <Text dimColor>Improving…</Text>
-            ) : hold.improved ? (
-              <Button key="send-better" label="Send improved" onPress={() => sendHeld($, 'improved')} />
-            ) : (
-              <Button key="improve" label="Improve" onPress={() => improveHeld($)} />
-            )}
-            <Button key="send-original" label="Send as is" onPress={() => sendHeld($, 'original')} />
+            {l.rewrite ? <Button key="use-improved" label="Use improved" onPress={() => useImproved($)} /> : null}
+            <Button key="send-original" label="Send as is" onPress={() => sendHeld($)} />
             <Button key="dismiss" label="Dismiss" onPress={() => update($, held, () => null)} />
             {hold.backInBox ? <Text dimColor>(your prompt is back in the box to edit)</Text> : null}
             {msg ? <Text color={BLUE}>{msg}</Text> : null}
@@ -780,111 +734,28 @@ export function notch(on: any): void {
       )
     }
 
-    let body
-    if (v && v.role === 'task' && v.score != null) {
-      // Typing: the live score, what to add, and why it matters for you.
-      const projectGoal = !goal && p ? p.goals[here] : null
+    // Typing: readiness, the main issue, what is missing. Nothing else.
+    let body = null
+    if (v && v.lens) {
       body = (
         <Box flexDirection="column">
           <Text>
-            {score(v.score)}
-            {adds(v.adds)}
+            {readiness(v.lens)}
+            <Text dimColor> · </Text>
+            {mainIssue(v.lens)}
           </Text>
-          {v.score <= PLAN_AT_OR_BELOW && lastDraft ? (
-            <Box flexDirection="row" gap={1}>
-              <Button key="plan" label="Plan this in Pompy" onPress={() => planPressed($, lastDraft)} />
-            </Box>
-          ) : null}
-          {v.hint ? (
-            <Text>
-              <Text color={BLUE} bold>
-                For you:{' '}
-              </Text>
-              <Text dimColor>{v.hint}</Text>
-            </Text>
-          ) : null}
-          {projectGoal ? <Text dimColor>This project: {projectGoal.length > 110 ? projectGoal.slice(0, 109) + '…' : projectGoal}</Text> : null}
+          {v.lens.missing.length ? <Text dimColor>Missing: {v.lens.missing.join(' · ')}</Text> : null}
         </Box>
       )
-    } else if (v) {
-      body = <Text dimColor>A {v.role}, so no score. Send away.</Text>
-    } else if (sentV && sentV.role === 'task' && sentV.score != null) {
-      body = (
-        <Box flexDirection="column">
-          <Text>
-            <Text dimColor>Last prompt </Text>
-            {score(sentV.score)}
-            {sentV.adds.length ? (
-              <Text>
-                <Text dimColor>. Next time add: </Text>
-                <Text color={BLUE}>{sentV.adds.map(a => a.label.toLowerCase()).join(', ')}</Text>
-              </Text>
-            ) : (
-              <Text color={LIME}>. Clear and complete.</Text>
-            )}
-            {avg != null ? <Text dimColor> · your average {tenText(avg)}/10</Text> : null}
-          </Text>
-          {sentV.score <= PLAN_AT_OR_BELOW && lastSentText ? (
-            <Box flexDirection="row" gap={1}>
-              <Button key="plan" label="Plan this in Pompy" onPress={() => planPressed($, lastSentText)} />
-              <Text dimColor>opens it in Better prompt, to rework before you ask again</Text>
-            </Box>
-          ) : null}
-          {rec && rec.count ? (
-            <Text>
-              <Text dimColor>Like this before: </Text>
-              {rec.wentWrong ? (
-                <Text color={CORAL}>
-                  {rec.wentWrong} of {rec.count} went wrong.
-                </Text>
-              ) : (
-                <Text color={LIME}>{rec.count} similar, all went fine.</Text>
-              )}
-              {rec.lesson && !rec.learned && !rec.advice ? <Text> {rec.lesson}</Text> : null}
-            </Text>
-          ) : null}
-          {rec && rec.project ? <Text dimColor>{rec.project}</Text> : null}
-          {rec && rec.advice && !rec.learned ? (
-            <Text>
-              <Text color={BLUE} bold>
-                Next time:{' '}
-              </Text>
-              <Text>{rec.advice}</Text>
-            </Text>
-          ) : null}
-          {rec && rec.learned ? (
-            <Text>
-              <Text color={BLUE} bold>
-                Pompy has learned:{' '}
-              </Text>
-              <Text>{rec.learned.statement}</Text>
-              <Text dimColor> ({Math.round(rec.learned.confidence * 100)}% sure)</Text>
-            </Text>
-          ) : null}
-          {rec && rec.example ? (
-            <Text dimColor>
-              {'  '}e.g. "{rec.example.prompt}" → {rec.example.outcome}
-            </Text>
-          ) : null}
-        </Box>
-      )
-    } else if (goal) {
+    } else if (!v && sentV && sentV.lens) {
+      // After sending: one line on the prompt just sent.
       body = (
         <Text>
-          <Text dimColor>Heading: </Text>
-          <Text color={BLUE}>{goal}</Text>
+          {readiness(sentV.lens, 'Last prompt')}
+          <Text dimColor> · </Text>
+          {mainIssue(sentV.lens)}
         </Text>
       )
-    } else if (p) {
-      const weakest = p.features.find(f => f.name === p.order.find(n => n !== 'goal'))
-      body = weakest ? (
-        <Text dimColor>
-          Weakest habit: {weakest.label.replace(/-/g, ' ').toLowerCase()}, in {Math.round(p.share[weakest.name] ?? 0)}% of
-          your prompts. {weakest.tip}
-        </Text>
-      ) : null
-    } else {
-      body = <Text dimColor>No Pompy data yet. Type /pompy-web to start the Pompy app.</Text>
     }
 
     return (

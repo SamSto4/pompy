@@ -123,14 +123,14 @@ async function world($: any, on: any, chat: { role: string; text: string }[] = [
   return sent
 }
 
-test('a new chat opening with "let\'s make a web page" is held with what to add, a skill and the token tip', async ($, on) => {
+test('a new chat opening with "let\'s make a web page" is held with the readout, a skill and the token tip', async ($, on) => {
   const sent = await world($, on, [], 85)
   const r = await $.prompt.submit({ text: "let's make a web page" })
-  expect(r.drop).toContain('Starting a new task')
-  expect(r.drop).toContain('Before sending it, add:')
+  expect(r.drop).toContain('Prompt readiness:')
+  expect(r.drop).toContain('Main issue:')
   expect(sent).toEqual([])
   const ui = await $.ui.mount(BAND)
-  expect(await ui.find({ type: 'Text', text: /Before sending this/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /held: starting a new task/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /\/grill-me/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /5-hour usage at 85%/ })).toBeDefined()
   await ui.unmount()
@@ -141,7 +141,7 @@ test('Add it puts the skill in front of the held prompt', async ($, on) => {
   await $.prompt.submit({ text: "let's make a web page" })
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'skill-/grill-me: plan it first' })
-  expect(await ui.find({ type: 'Text', text: /Before sending this/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Prompt readiness/ })).toBeDefined()
   await ui.unmount()
 })
 
