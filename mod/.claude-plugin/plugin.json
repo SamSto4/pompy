@@ -1,0 +1,6 @@
+{
+  "name": "pompy",
+  "version": "0.4.0",
+  "description": "Pompy above your prompt box and beside the chat: a Prompt Score out of 10 for each prompt, a hold at Enter for prompts that need work (new tasks, changes of direction, vague multi-step asks), the skill and token tips that fit, your profile, and a link to the local Pompy app.",
+  "types": "./types/index.d.ts"
+}
