@@ -57,6 +57,10 @@ export type Lens = {
   blanks: number
   /** A command or checklist that proves the task worked. */
   success: string
+  /** Up to three specific things to add to the prompt ("the file or function where it breaks"). */
+  add: string[]
+  /** Up to three end-goal aspects to think about ("What should happen instead, once fixed?"). */
+  goal: string[]
 }
 
 export type RepoFacts = {
@@ -279,6 +283,53 @@ const TEMPLATE: Record<TaskType, [Dim, string, string][]> = {
   ],
 }
 
+// What to add, said specifically for the kind of task: the inputs Claude needs.
+const ADD: Partial<Record<Dim, (type: TaskType) => string>> = {
+  target: type =>
+    ({
+      bugfix: 'the file or function where it breaks',
+      feature: 'the page, component or files it goes in',
+      refactor: 'the module or paths to refactor',
+      test: 'the file or function to test',
+      docs: 'the file or section to write',
+      question: 'the file, folder or feature you mean',
+      ops: 'the service, environment or config file',
+    })[type],
+  symptom: type =>
+    ({
+      bugfix: 'the exact error, or what you see vs. what you expect',
+      feature: 'what the user does and sees, step by step',
+      refactor: 'what is wrong with the structure now',
+      test: 'the cases that matter (inputs and expected results)',
+      docs: 'who reads it and what they need',
+      question: 'what exactly you want to know',
+      ops: 'what should change, from what to what',
+    })[type],
+  constraints: () => 'what must not change (APIs, files, dependencies)',
+  context: () => 'what you already tried, or a log or link',
+  clarity: () => 'one task at a time, in clear words',
+}
+
+// The end goal, by kind of task: what "finished" means and how to prove it.
+const GOAL_LEAD: Record<TaskType, string> = {
+  bugfix: 'What should happen instead, once it is fixed?',
+  feature: 'Who is it for, and what should they be able to do when it is done?',
+  refactor: 'What should be easier or clearer afterwards?',
+  test: 'Which behavior must never break again?',
+  docs: 'What should a reader be able to do after reading it?',
+  question: 'What will you do with the answer?',
+  ops: 'What should be running, and where, when you are done?',
+}
+const GOAL_DONE: Record<TaskType, string> = {
+  bugfix: 'How will you see that it is fixed?',
+  feature: 'What does done look like on screen?',
+  refactor: 'Done when tests pass and behavior is unchanged?',
+  test: 'Done when which cases are covered?',
+  docs: 'Done when which questions are answered?',
+  question: '',
+  ops: 'What do you check to know it worked?',
+}
+
 const DONE_CLAUSE = /\b(?:done when|finished when|so that|until|should)\b\s*:?\s*([^.\n;]{4,120})/i
 
 // ── Evaluate ───────────────────────────────────────────────────────────────────────────────
@@ -324,12 +375,25 @@ export function evaluate(text: string, repo: RepoFacts = {}): Lens {
 
   // The success check: a command to run, and the finished state in your own words when you gave it.
   const doneWords = t.match(DONE_CLAUSE)?.[1]?.trim()
-  const parts = [testCmd ? `Run ${testCmd}` : null, doneWords ? `check that it ${doneWords.replace(/^(?:it\s+)/i, '')}` : null].filter(Boolean) as string[]
+  const parts = [testCmd && type !== 'question' ? `Run ${testCmd}` : null, doneWords ? `check that it ${doneWords.replace(/^(?:it\s+)/i, '')}` : null].filter(Boolean) as string[]
   const success = parts.length
     ? parts.join(', then ').replace(/^./, c => c.toUpperCase())
     : type === 'question'
       ? 'You can answer the question yourself after reading the reply.'
       : '⟨a test, command or check that proves it worked⟩'
+
+  // What to add: the input gaps (not the end goal), ranked like the main issue.
+  const add = gaps
+    .filter(g => g.key !== 'done' && g.key !== 'verification' && ADD[g.key])
+    .slice(0, 3)
+    .map(g => (ADD[g.key] as (t: TaskType) => string)(type))
+  // The end goal: always the lead question when the goal is fuzzy, then done and proof when missing.
+  const goal: string[] = []
+  if (type !== 'question' || level.symptom <= 2) {
+    if (level.done <= 2 || level.symptom <= 2) goal.push(GOAL_LEAD[type])
+    if (w.done > 0 && level.done <= 2 && GOAL_DONE[type]) goal.push(GOAL_DONE[type])
+    if (w.verification > 0 && level.verification <= 2) goal.push(testCmd ? `Will \`${testCmd}\` prove it, or something else?` : 'Which test or command proves it works?')
+  }
 
   return {
     type,
@@ -343,6 +407,8 @@ export function evaluate(text: string, repo: RepoFacts = {}): Lens {
     rewrite,
     blanks,
     success,
+    add,
+    goal: goal.slice(0, 3),
   }
 }
 

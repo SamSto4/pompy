@@ -44,7 +44,7 @@ export type Held = {
   usage: string | null
 }
 
-/** One scored prompt in the log the panel reads. Never the prompt's words. */
+/** One scored prompt in Pompy's local log. Never the prompt's words. */
 export type Logged = {
   /** When it was sent, ms since the epoch. */
   at: number
@@ -64,12 +64,6 @@ export type Logged = {
   h?: 0 | 1
 }
 
-/** The panel's places. */
-export type Tab = 'profile' | 'overview' | 'ask' | 'prompts' | 'habits' | 'memory'
-
-/** Which prompts the Prompts tab lists. */
-export type Filter = 'all' | 'bad'
-
 declare module 'claude-code' {
   interface PluginState {
     pompy: {
@@ -82,12 +76,6 @@ declare module 'claude-code' {
       scoreLog: Logged[]
       /** When the snapshot last loaded (its file time). */
       loadedAt: number
-      tab: Tab
-      page: number
-      query: string
-      filter: Filter
-      open: string | null
-      draft: string
     }
   }
 }

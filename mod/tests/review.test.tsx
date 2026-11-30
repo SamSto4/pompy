@@ -32,16 +32,17 @@ test('a vague task prompt is held, with the full readout in order', async ($, on
   const sent = await world($, on)
   const r = await $.prompt.submit({ text: VAGUE })
   expect(r.drop).toContain('Pompy held this prompt')
-  expect(r.drop).toContain('Prompt readiness:')
+  expect(r.drop).toContain('Prompt Score:')
   expect(sent).toEqual([])
   const ui = await $.ui.mount(BAND)
-  for (const label of [/Prompt readiness/, /\/100/, /Bug fix/, /Main issue: /, /Missing:/, /Ask:/, /Improved prompt:/, /Success check: /]) {
+  for (const label of [/Prompt Score/, /\/100/, /Bug fix/, /held/, /Add:/, /End goal:/, /the file or function where it breaks/, /What should happen instead/]) {
     expect([String(label), await ui.find({ type: 'Text', text: label })]).not.toEqual([String(label), undefined])
   }
-  expect(['/What exact user action fails/', await ui.find({ type: 'Text', text: /What exact user action fails/ })]).not.toEqual(['/What exact user action fails/', undefined])
-  // The repo's own test command fills the Verify line and the success check.
-  expect(['/Verify: npm test/', await ui.find({ type: 'Text', text: /Verify: npm test/ })]).not.toEqual(['/Verify: npm test/', undefined])
-  expect(['/Run npm test/', await ui.find({ type: 'Text', text: /Run npm test/ })]).not.toEqual(['/Run npm test/', undefined])
+  // The repo's own test command shows up in the end goal.
+  expect(await ui.find({ type: 'Text', text: /npm test/ })).toBeDefined()
+  for (const gone of [/Main issue/, /Ask:/, /Improved prompt:/, /Success check/]) {
+    expect(await ui.find({ type: 'Text', text: gone })).toBeUndefined()
+  }
   expect(await ui.find({ key: 'use-improved' })).toBeDefined()
   await ui.unmount()
 })
@@ -53,7 +54,7 @@ test('Send as is sends the original and clears the review', async ($, on) => {
   await ui.press({ key: 'send-original' })
   expect(sent).toEqual([VAGUE])
   expect(await ui.find({ key: 'send-original' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Prompt Score/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -112,7 +113,7 @@ test('by default, review is on: a vague prompt is held without turning anything 
   expect(sent).toEqual([])
 })
 
-test('after sending, the notch shows only readiness and the main issue: no history lines', async ($, on) => {
+test('after sending, the notch shows only the score, what to add and the end goal: no history lines', async ($, on) => {
   const ran: string[][] = []
   on('process.run', (_: any, e: any) => (ran.push(e.argv), { value: { exitCode: 0, stdout: '{}', stderr: '' } }))
   const sent = await world($, on, false)
@@ -120,9 +121,10 @@ test('after sending, the notch shows only readiness and the main issue: no histo
   expect(sent).toEqual([VAGUE]) // review off: never held
   expect(ran.some(a => a.includes('similar'))).toBe(false)
   const ui = await $.ui.mount(BAND)
-  expect(await ui.find({ type: 'Text', text: /Last prompt/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Main issue: / })).toBeDefined()
-  for (const gone of [/Like this before/, /Next time/, /your average/, /This project/]) {
+  expect(await ui.find({ type: 'Text', text: /Prompt Score/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Add: / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /End goal: / })).toBeDefined()
+  for (const gone of [/Last prompt/, /Like this before/, /similar/, /Next time/, /your average/, /This project/]) {
     expect(await ui.find({ type: 'Text', text: gone })).toBeUndefined()
   }
   await ui.unmount()

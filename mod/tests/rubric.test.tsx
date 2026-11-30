@@ -67,3 +67,19 @@ test('the repo test command is found from its files', () => {
   expect(testCommandFrom({ makefile: 'test:\n\tgo test ./...' })).toBe('make test')
   expect(testCommandFrom({})).toBe(null)
 })
+
+test('what to add is specific to the task, and the end goal is something to think about', () => {
+  const bug = evaluate('fix the nav bar on mobile', { testCommand: 'npm test' })
+  expect(bug.add[0]).toBe('the file or function where it breaks')
+  expect(bug.add).toContain('the exact error, or what you see vs. what you expect')
+  expect(bug.goal[0]).toBe('What should happen instead, once it is fixed?')
+  expect(bug.goal.some(g => g.includes('npm test'))).toBe(true)
+  const page = evaluate("let's make a web page")
+  expect(page.goal[0]).toContain('Who is it for')
+  expect(page.add.length).toBeLessThanOrEqual(3)
+  const clear = evaluate(
+    'In src/components/nav.tsx, fix the nav bar on mobile so it stays on one line, because it wraps ' +
+      'under 400px. Keep the desktop layout as it is. Done when it fits on an iPhone SE. Verify with npm test.',
+  )
+  expect(clear.goal).toEqual([])
+})

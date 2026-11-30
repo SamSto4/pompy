@@ -44,9 +44,15 @@ Owners: Yoshi leads token optimization, Sam leads prompting and Prompt Score; bo
 - **Not yet moved:** the panel, the web app and the Python scorer still use the 7-check score
   out of 10. The log keeps both (`s` old, `r` readiness, `t` task type) so they can move later.
 
-## Step 26c: Rubric v3 everywhere (next)
+## Step 26c: A smaller mod ✅
+- Sam (30 Nov): the band shows exactly (1) the Prompt Score, (2) specific things to add, (3) the
+  end goal to think about. No "last prompt", project line, similar prompts, skill or token lines.
+- The side panel is gone. "◆ Pompy" and `/pompy` open the Pompy platform (the local web app).
+- `rubric.ts` now returns `add` (specific inputs, by task type) and `goal` (end-goal questions).
+
+## Step 26d: Rubric v3 everywhere (next)
 - Port `rubric.ts` to Python with a parity test (as `scorer.ts` has), score the history with it,
-  and show readiness /100 in the panel and the web app.
+  and show the Prompt Score /100 in the web app.
 - Learn per user: rank "Missing" by what made *your* replies miss (the old notch did this), and
   let a "this warning is wrong" press tune the cues.
 

@@ -5,10 +5,11 @@ import { type Usage, type Weights, DEFAULT_WEIGHTS, decide, parseWeights, skillT
 import { type Lens, type RepoFacts, TYPE_LABEL, evaluate, pathsIn, testCommandFrom } from './rubric'
 import { make } from './scorer'
 
-// Pompy's notch: a band above the prompt box. It grades how ready a prompt is (rubric.ts: seven
-// weighted checks, out of 100) as you type (terminal) or as you send (desktop app, which doesn't
-// share the draft), and names the main issue and what is missing. Nothing else: no history lines.
-// Prompts that need work are held at Enter (gate.ts decides). Click "Pompy" for the side panel.
+// Pompy's notch: a small band above the prompt box, and all of the mod. It shows three things
+// about the prompt you are writing: its Prompt Score (rubric.ts: seven weighted checks, out of
+// 100), specific things to add, and the end goal to think about. Terminal: as you type; desktop
+// (which doesn't share the draft): when you send. Prompts that need work are held at Enter
+// (gate.ts decides). "◆ Pompy" opens the Pompy platform (the local web app).
 
 // The Pompy folder on this Mac: $POMPY_HOME, else "Pompy Pattern Recognizer" in your home folder.
 // The local app (`pompy serve`) keeps its data file fresh while it runs (every 90 s) and says
@@ -44,8 +45,6 @@ async function gatePath($: any): Promise<string> {
 async function pompyBin($: any): Promise<string> {
   return `${await pompyHome($)}/.venv/bin/pompy`
 }
-export const PANE = 'pompy'
-export const TITLE = 'Pompy'
 
 // Volt colours: cobalt for the action, lime for "clear", coral for "vague".
 const BLUE = '#5b82ff'
@@ -99,26 +98,11 @@ let here = '' // this chat's project (its folder's name), set at session start
 let profile: Profile | null = null
 let loading: Promise<Profile | null> | null = null
 let loadedMtime = -1
-let CHECKS = 7 // how many checks the rubric has; read from the snapshot's rules
 let lastDraft = '' // the draft last scored (terminal only)
 let lastHeld = { text: '', at: 0, p: 0 } // the last prompt held, so sending it again goes through
 // Facts about this repo the rubric uses: its test command (read once at session start).
 let repo: RepoFacts = {}
 
-/** Your average: every task prompt in the snapshot, plus each one scored here since. The
- *  notch and the panel both use this, so they always agree. */
-export function average(snap: number[], snapAt: number, log: Logged[]): { mean: number | null; n: number; fresh: number } {
-  const fresh = log.filter(x => x.at > snapAt)
-  const all = [...snap, ...fresh.map(x => x.s)]
-  return { mean: all.length ? all.reduce((t, x) => t + x, 0) / all.length : null, n: all.length, fresh: fresh.length }
-}
-
-/** The Prompt Score: one point per check (7 today), shown on a scale of 10 (5 of 7 is 7.1). */
-export const ten = (s: number) => Math.round((s * 100) / CHECKS) / 10
-export const tenText = (s: number) => {
-  const t = ten(s)
-  return Number.isInteger(t) ? String(t) : t.toFixed(1)
-}
 /** Readiness colours by grade: A lime, B blue, C amber, D coral. */
 const gradeColor = (g: string) => (g === 'A' ? LIME : g === 'B' ? BLUE : g === 'C' ? AMBER : CORAL)
 
@@ -142,7 +126,6 @@ function load($: any): Promise<Profile | null> {
       const snap: number[] = (data.prompts ?? [])
         .filter((r: any) => r.k === 'typed' && r.r === 'task' && r.s != null)
         .map((r: any) => r.s)
-      CHECKS = features.length || 7
       const blame: Record<string, Record<string, number>> = {}
       const blameAll: Record<string, number> = {}
       for (const r of data.prompts ?? []) {
@@ -460,17 +443,18 @@ export async function planInPompy($: any, text: string): Promise<string> {
   return openApp($, '#write')
 }
 
-export async function openPanel($: any): Promise<string> {
-  const r = await $.ui.open({ id: PANE, title: TITLE, focus: true })
-  return r.isPlaced ? 'Pompy opened beside the chat.' : 'Pompy will open beside the chat when there is room.'
+// The "◆ Pompy" button: open the Pompy platform (the local web app), starting it if needed.
+async function openPressed($: any): Promise<void> {
+  await update($, note, () => 'Opening Pompy…')
+  const msg = await openApp($)
+  await update($, note, () => (msg.startsWith('Pompy is open') ? null : msg))
 }
 
 export function notch(on: any): void {
   on('session.start', async ($: any, e: any, next: any) => {
     for (const c of [
-      { name: 'pompy', description: 'Open Pompy beside the chat: your Prompt Score and profile' },
-      { name: 'pompy-dashboard', description: 'Open Pompy beside the chat (same as /pompy)' },
-      { name: 'pompy-web', description: 'Open the full Pompy app in your browser (starts it if needed)' },
+      { name: 'pompy', description: 'Open the Pompy platform in your browser (starts it if needed)' },
+      { name: 'pompy-web', description: 'Open the Pompy platform in your browser (same as /pompy)' },
       { name: 'pompy-feedback', description: 'Leave a note about Pompy; the app and Claude can read it later' },
       { name: 'pompy-direction', description: 'Tell Pompy where this project is heading (empty clears it)' },
       { name: 'pompy-review', description: 'Hold prompts that need work for a look before they send: on (default) or off' },
@@ -492,12 +476,10 @@ export function notch(on: any): void {
       here = norm(String((await $.session.cwd()) ?? '').split('/').filter(Boolean).pop() ?? '')
     } catch {}
     void load($)
-    // Unasked, a surface seats the panel only where there is room for it beside the chat.
-    void $.ui.open({ id: PANE, title: TITLE })
     return next(e)
   })
 
-  on('command.run', { command: 'pompy' }, async ($: any) => ({ text: await openPanel($) }))
+  on('command.run', { command: 'pompy' }, async ($: any) => ({ text: await openApp($) }))
   on('command.run', { command: 'pompy-web' }, async ($: any) => ({ text: await openApp($) }))
 
   on('command.run', { command: 'pompy-feedback' }, async ($: any, e: any) => {
@@ -626,9 +608,9 @@ export function notch(on: any): void {
     })()
     return {
       drop:
-        `Pompy held this prompt. Prompt readiness: ${lens.score}/100.` +
-        (lens.main ? ` Main issue: ${lens.main}` : '') +
-        (lens.missing.length ? ` Missing: ${lens.missing.join(', ').toLowerCase()}.` : '') +
+        `Pompy held this prompt. Prompt Score: ${lens.score}/100.` +
+        (lens.add.length ? ` Add: ${lens.add.join('; ')}.` : '') +
+        (lens.goal.length ? ` End goal: ${lens.goal.join(' ')}` : '') +
         ` Edit it, use the buttons above the box, or press Enter again to send it as it is. /pompy-review off turns this off.`,
     }
   })
@@ -642,87 +624,59 @@ export function notch(on: any): void {
     const sentV = await read($, lastSent)
     await read($, loadedAt) // redraw once the snapshot loads
 
-    // "Prompt readiness: 68/100 C · Bug fix"
-    const readiness = (l: Lens, lead = 'Prompt readiness') => (
+    // The row shows exactly three things: the Prompt Score, what to add, and the end goal to
+    // think about. The "◆ Pompy" button opens the Pompy platform (the local web app).
+    const brand = <Button key="open" label="◆ Pompy" onPress={() => openPressed($)} />
+    const scoreLine = (l: Lens, extra?: string) => (
       <Text>
-        <Text dimColor>{lead}: </Text>
+        <Text dimColor>Prompt Score </Text>
         <Text color={gradeColor(l.grade)} bold>
           {l.score}/100 {l.grade}
         </Text>
-        <Text dimColor> · {TYPE_LABEL[l.type]}</Text>
+        <Text dimColor>
+          {' '}
+          · {TYPE_LABEL[l.type]}
+          {extra ? ` · ${extra}` : ''}
+        </Text>
       </Text>
     )
-    const mainIssue = (l: Lens) =>
-      l.main ? (
-        <Text>
-          <Text bold>Main issue: </Text>
-          {l.main}
-        </Text>
-      ) : (
-        <Text color={LIME}>Ready to send.</Text>
+    const lists = (l: Lens, listed: boolean) => {
+      if (!l.add.length && !l.goal.length) return <Text color={LIME}>Ready to send.</Text>
+      const block = (title: string, items: string[], mark: string, color: string) =>
+        !items.length ? null : listed ? (
+          <Box key={title} flexDirection="column">
+            <Text bold>{title}:</Text>
+            {items.map(x => (
+              <Text key={`${title}-${x}`}>
+                {'  '}
+                <Text color={color}>{mark}</Text> {x}
+              </Text>
+            ))}
+          </Box>
+        ) : (
+          <Text key={title}>
+            <Text bold>{title}: </Text>
+            {items.join(' · ')}
+          </Text>
+        )
+      return (
+        <Box flexDirection="column">
+          {block('Add', l.add, '+', BLUE)}
+          {block('End goal', l.goal, '?', LIME)}
+        </Box>
       )
-    const brand = <Button key="open" label="◆ Pompy" onPress={() => openPanel($)} />
+    }
 
-    // A held prompt: the full readout, in this order, and the ways out.
+    // A held prompt: the same three things, listed, and the ways on.
     if (hold) {
       const l = hold.lens
-      const tips = [
-        ...hold.skills.map(k => ({ key: `skill-${k.label}`, text: `Try ${k.label}`, insert: k.insert })),
-        ...(hold.usage ? [{ key: 'usage', text: `Tokens: ${hold.usage}`, insert: null }] : []),
-      ]
       return (
         <Box flexDirection="column" gap={0}>
           <Box flexDirection="row" gap={1}>
             {brand}
-            {readiness(l)}
-            {hold.why.length ? <Text dimColor>· held: {hold.why.join(', ').toLowerCase()}</Text> : null}
+            {scoreLine(l, hold.why.length ? `held: ${hold.why.join(', ').toLowerCase()}` : 'held')}
           </Box>
-          {mainIssue(l)}
-          {l.missing.length ? (
-            <Box flexDirection="column">
-              <Text bold>Missing:</Text>
-              {l.missing.map(m => (
-                <Text key={`m-${m}`}>
-                  {'  '}- {m}
-                </Text>
-              ))}
-            </Box>
-          ) : null}
-          {l.ask.length ? (
-            <Box flexDirection="column">
-              <Text bold>Ask:</Text>
-              {l.ask.map((q, i) => (
-                <Text key={`q-${i}`}>
-                  {'  '}
-                  {i + 1}. {q}
-                </Text>
-              ))}
-            </Box>
-          ) : null}
-          {l.rewrite ? (
-            <Box flexDirection="column">
-              <Text bold>
-                Improved prompt:
-                {l.blanks ? <Text dimColor> ({l.blanks} ⟨blanks⟩ for you to fill)</Text> : null}
-              </Text>
-              {l.rewrite.split('\n').map((line, i) => (
-                <Text key={`r-${i}`} color={line.includes('⟨') ? BLUE : undefined}>
-                  {'  '}
-                  {line}
-                </Text>
-              ))}
-            </Box>
-          ) : null}
-          <Text>
-            <Text bold>Success check: </Text>
-            {l.success}
-          </Text>
-          {tips.map(t => (
-            <Box key={t.key} flexDirection="row" gap={1}>
-              <Text dimColor>{t.text}</Text>
-              {t.insert ? <Button key={t.key} label="Add it" onPress={() => useSkill($, t.insert as string)} /> : null}
-            </Box>
-          ))}
+          {lists(l, true)}
           <Box flexDirection="row" gap={1}>
             {l.rewrite ? <Button key="use-improved" label="Use improved" onPress={() => useImproved($)} /> : null}
             <Button key="send-original" label="Send as is" onPress={() => sendHeld($)} />
@@ -734,34 +688,17 @@ export function notch(on: any): void {
       )
     }
 
-    // Typing: readiness, the main issue, what is missing. Nothing else.
-    let body = null
-    if (v && v.lens) {
-      body = (
-        <Box flexDirection="column">
-          <Text>
-            {readiness(v.lens)}
-            <Text dimColor> · </Text>
-            {mainIssue(v.lens)}
-          </Text>
-          {v.lens.missing.length ? <Text dimColor>Missing: {v.lens.missing.join(' · ')}</Text> : null}
-        </Box>
-      )
-    } else if (!v && sentV && sentV.lens) {
-      // After sending: one line on the prompt just sent.
-      body = (
-        <Text>
-          {readiness(sentV.lens, 'Last prompt')}
-          <Text dimColor> · </Text>
-          {mainIssue(sentV.lens)}
-        </Text>
-      )
-    }
-
+    // While typing (terminal), or for the prompt just sent (desktop, which doesn't share drafts).
+    const l = v ? v.lens : sentV?.lens ?? null
     return (
       <Box flexDirection="row" gap={1}>
         {brand}
-        {body}
+        {l ? (
+          <Box flexDirection="column">
+            {scoreLine(l)}
+            {lists(l, false)}
+          </Box>
+        ) : null}
         {msg ? <Text color={BLUE}>{msg}</Text> : null}
       </Box>
     )

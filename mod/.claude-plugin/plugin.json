@@ -1,6 +1,6 @@
 {
   "name": "pompy",
-  "version": "0.5.0",
-  "description": "Pompy above your prompt box and beside the chat: a Prompt readiness score out of 100 for each task prompt (seven weighted checks that adapt to the kind of task), its main issue and what is missing, a hold at Enter for prompts that need work with questions to answer, a fill-in improved prompt and a success check, plus the skill and token tips that fit, your profile, and a link to the local Pompy app.",
+  "version": "0.6.0",
+  "description": "Pompy as one small band above your prompt box: a Prompt Score out of 100 for each task prompt (seven weighted checks that adapt to the kind of task), the specific things to add, and the end goal to think about. Prompts that need work are held at Enter. The Pompy button opens the Pompy platform.",
   "types": "./types/index.d.ts"
 }
