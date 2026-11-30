@@ -91,8 +91,9 @@ def test_an_agent_pattern_applies_when_a_neighbour_is_its_evidence(conn):
     patterns.record(conn, key="agent:x", statement="Plans in the same message get skipped",
                     scope="all", kind="habit", source="agent", stats=STRONG,
                     supports=["a-u1", "a-u9"], contradicts=["b-u1"], now=NOW)  # fmt: skip
-    assert similar.applies(conn, "anything", {"zz"}, now=NOW) is None
-    hit = similar.applies(conn, "anything", {"a-u9"}, now=NOW)
+    # A real task prompt: a one-word nudge like "anything" is a quick command and gets no advice.
+    assert similar.applies(conn, "update the settings page", {"zz"}, now=NOW) is None
+    hit = similar.applies(conn, "update the settings page", {"a-u9"}, now=NOW)
     assert hit and hit["key"] == "agent:x"
 
 

@@ -102,6 +102,22 @@ def compute(conn: sqlite3.Connection, tz=None) -> dict:
     ]
 
     first_typed: dict[str, str] = {}
+    # Sub-agents: helpers a chat starts, each with its own context window. Counted apart.
+    agents = _blank()
+    agents_by_chat: dict[str, int] = defaultdict(int)
+    agent_replies = 0
+    try:
+        agent_rows = conn.execute(
+            "SELECT session_id, input_tokens, output_tokens, cache_read_tokens, "
+            "cache_creation_tokens FROM agent_turns"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        agent_rows = []  # a store from before sub-agent counting
+    for a in agent_rows:
+        _add(agents, a)
+        agents_by_chat[a["session_id"]] += sum(a[k] or 0 for k in a.keys()[1:])
+        agent_replies += 1
+
     project_of = {t["session_id"]: t["project_name"] or "unknown" for t in turns}
     # What each chat was about: its episode card's title, else the chat's own title, else the
     # first thing you typed in it.
@@ -126,6 +142,7 @@ def compute(conn: sqlite3.Connection, tz=None) -> dict:
         "total": total,
         "reread_pct": round(100 * total["cache_read"] / total["total"], 1) if total["total"] else 0,
         "replies": len(turns),
+        "agents": agents | {"replies": agent_replies},
         "unattributed_replies": unattributed,
         "by_day": dict(sorted(by_day.items())),
         "by_project": dict(sorted(by_project.items(), key=lambda kv: -kv[1]["total"])),
@@ -136,6 +153,7 @@ def compute(conn: sqlite3.Connection, tz=None) -> dict:
                 "subject": _clip(subject.get(sid) or first_typed.get(sid, "")),
                 "prompts": sum(1 for p in by_session_prompts.get(sid, []) if p["kind"] == "typed"),
                 "replies": replies_per_chat[sid],
+                "agent_tokens": agents_by_chat.get(sid, 0),
                 **acc,
             }
             for sid, acc in chats

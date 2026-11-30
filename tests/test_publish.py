@@ -40,7 +40,7 @@ def test_build_writes_the_page_and_its_data(built):
         "app-profile.js",
         "data.json",
     } <= names
-    assert data["meta"]["prompts"] == 10 and data["meta"]["rubric_version"] == 1
+    assert data["meta"]["prompts"] == 10 and data["meta"]["rubric_version"] == 2
     assert {"stats", "keywords", "score", "habits", "rules", "prompts"} <= set(data)
 
 

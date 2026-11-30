@@ -68,6 +68,7 @@ def export_rules() -> dict:
     s, k = score, keywords
     return {
         "rubric_version": score.RUBRIC_VERSION,
+        "quick_words": score.QUICK_WORDS,
         "features": [{"name": f.name, "label": f.label, "tip": f.tip} for f in score.FEATURES],
         "regex": {
             "context": _rx(s._CONTEXT_RE),

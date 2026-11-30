@@ -31,7 +31,9 @@ CASES = [
     "   ",
     # rubric features, one at a time and together
     "fix the nav bar",
-    "fix the bug",
+    "fix the bug",  # 3 words, but it names something: still a task
+    "push",
+    "do it now",
     "add a reset link to the login form",
     "it's for the checkout page because users drop off",
     "don't change the colors and keep the layout",
@@ -70,6 +72,8 @@ def test_browser_scorer_matches_python(tmp_path):
     cases += [
         {"text": "make the notes list look like this", "paste": False, "image": True},
         {"text": "what does this error mean", "paste": True, "image": False},
+        {"text": "fix this", "paste": True, "image": False},  # short, but the paste makes it a task
+        {"text": "like this", "paste": False, "image": True},
     ]
     (tmp_path / "rules.json").write_text(json.dumps(publish.export_rules()))
     (tmp_path / "cases.json").write_text(json.dumps(cases))
