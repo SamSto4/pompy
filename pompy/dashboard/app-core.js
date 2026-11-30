@@ -242,11 +242,8 @@
     if (want && !TABS[want] && !ALIAS[want] && current) return;
     const name = TABS[want] ? want : ALIAS[want] || "home";
     if (TO_INSIGHTS.has(want)) {
-      // #analytics opens the "Your numbers" half of Insights; the other old links open "Prompting".
-      const half = want === "analytics" ? "numbers" : "prompting";
       P.wantInsights = true;
-      P.wantHalf = half;
-      if (P.showProfileTab) setTimeout(() => { P.showProfileTab("insights"); if (P.showInsight) P.showInsight(half); P.wantInsights = false; P.wantHalf = null; }, 0);
+      if (P.showProfileTab) setTimeout(() => { P.showProfileTab("insights"); P.wantInsights = false; }, 0);
     }
     for (const n of Object.keys(TABS)) {
       const view = document.getElementById("view-" + n);
