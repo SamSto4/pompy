@@ -4,6 +4,8 @@ Goal: Pompy finds out whether its advice helps, and learns from that. Until now 
 
 Rule carried over: Pompy never holds a prompt. Every tip appears **after** you send (the notch runs `pompy similar`), so a tip can only change your **next** prompt. Everything below is measured that way.
 
+> **Changed on 30 Nov 2026:** Pompy now holds prompts that need work **at Enter** (new tasks, changes of direction, vague multi-step asks). See [PHASE5_PLAN.md](PHASE5_PLAN.md). The steps below still hold for the tips shown after you send.
+
 ## Steps
 
 ### Step 21: The advice log ✅

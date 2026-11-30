@@ -7,6 +7,7 @@ An agent-memory lab (short-term/context, episodic, long-term) built on pattern r
 - Test: `.venv/bin/pytest -q`
 - Lint/format: `.venv/bin/ruff check . && .venv/bin/ruff format .`
 - CLI: `.venv/bin/pompy --help`
+- Claude Code mod (`mod/`, TypeScript): `claude plugin test mod` and `claude plugin validate mod`
 
 ## Rules (the repo is PUBLIC)
 - Never commit real transcripts, `data/`, `out/`, databases, embeddings, `.env`, or any real prompt text, project name, email, or account ID.
